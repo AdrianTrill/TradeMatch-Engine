@@ -29,6 +29,8 @@ JOURNAL_TEST_BIN := $(BUILD_DIR)/tradematch_journal_tests
 JOURNAL_FUZZ_BIN := $(BUILD_DIR)/tradematch_journal_fuzz_standalone
 PIPELINE_TEST_BIN := $(BUILD_DIR)/tradematch_pipeline_tests
 PIPELINE_BENCH_BIN := $(BUILD_DIR)/tradematch_pipeline_benchmark
+DUEL_TEST_BIN := $(BUILD_DIR)/tradematch_duel_tests
+DUEL_BENCH_BIN := $(BUILD_DIR)/tradematch_duel_benchmark
 BENCH_BIN := $(BUILD_DIR)/tradematch_benchmark
 TEST_BIN := $(BUILD_DIR)/tradematch_tests
 DIFF_TEST_BIN := $(BUILD_DIR)/tradematch_differential_tests
@@ -67,6 +69,10 @@ ALL_OBJ := $(ENGINE_OBJ) \
 	$(OBJ_DIR)/tests/itch_tests.o \
 	$(OBJ_DIR)/fuzz/itch_fuzzer.o \
 	$(OBJ_DIR)/src/simulator.o \
+	$(OBJ_DIR)/src/duel.o \
+	$(OBJ_DIR)/src/duel_batch.o \
+	$(OBJ_DIR)/tests/duel_tests.o \
+	$(OBJ_DIR)/bench/duel_main.o \
 	$(OBJ_DIR)/tests/simulator_tests.o \
 	$(OBJ_DIR)/tests/journal_tests.o \
 	$(OBJ_DIR)/tests/pipeline_tests.o \
@@ -84,13 +90,13 @@ ALL_OBJ := $(ENGINE_OBJ) \
 	$(OBJ_DIR)/fuzz/journal_fuzzer.o \
 	$(OBJ_DIR)/fuzz/standalone_main.o
 
-.PHONY: all test demo tui cli scenarios replay-demo benchmark pipeline-benchmark fuzz-long format format-check lint \
-	sanitize tsan coverage cmake-configure cmake-build clean
+.PHONY: all test demo tui cli scenarios replay-demo benchmark pipeline-benchmark duel-benchmark fuzz-long format \
+	format-check lint sanitize tsan coverage cmake-configure cmake-build clean
 
 all: $(DEMO_BIN) $(TUI_BIN) $(REPLAY_BIN) $(CLI_BIN) $(CLI_TEST_BIN) $(FIX_GATEWAY_BIN) $(FIX_CLIENT_BIN) $(FIX_TEST_BIN) \
 	$(FIX_FUZZ_BIN) $(ITCH_BIN) $(ITCH_TEST_BIN) $(ITCH_FUZZ_BIN) $(SIM_TEST_BIN) $(JOURNAL_TEST_BIN) $(PIPELINE_TEST_BIN) $(BENCH_BIN) \
 	$(PIPELINE_BENCH_BIN) $(TEST_BIN) $(DIFF_TEST_BIN) $(FUZZ_BIN) $(JOURNAL_FUZZ_BIN) $(BENCH_TEST_BIN) $(INDEX_TEST_BIN) \
-	$(ALLOC_TEST_BIN) $(MARKET_DATA_TEST_BIN)
+	$(ALLOC_TEST_BIN) $(MARKET_DATA_TEST_BIN) $(DUEL_TEST_BIN) $(DUEL_BENCH_BIN)
 
 # Each object also emits a .d file listing the headers it includes, so header edits trigger rebuilds.
 $(OBJ_DIR)/%.o: %.cpp
@@ -101,8 +107,8 @@ $(DEMO_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/tools/demo_main.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
 
 # A fused multiply-add rounds differently from a separate multiply and add, so the simulator disables contraction to
-# replay a seed identically on every CPU.
-$(OBJ_DIR)/src/simulator.o: CXXFLAGS += -ffp-contract=off
+# replay a seed identically on every CPU, and so do the duels played on it.
+$(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/src/duel.o $(OBJ_DIR)/src/duel_batch.o: CXXFLAGS += -ffp-contract=off
 
 $(TUI_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/tools/tui_main.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
@@ -149,6 +155,14 @@ $(PIPELINE_TEST_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/tests/pipeline_tests.o
 $(PIPELINE_BENCH_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/bench/pipeline_main.o $(OBJ_DIR)/bench/workload.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
 
+$(DUEL_TEST_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/src/duel.o $(OBJ_DIR)/src/duel_batch.o \
+		$(OBJ_DIR)/tests/duel_tests.o
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+$(DUEL_BENCH_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/src/duel.o $(OBJ_DIR)/src/duel_batch.o \
+		$(OBJ_DIR)/bench/duel_main.o
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
 $(BENCH_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/bench/benchmark_main.o $(OBJ_DIR)/bench/workload.o \
 		$(OBJ_DIR)/bench/baseline/map_order_book.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
@@ -180,7 +194,8 @@ $(JOURNAL_FUZZ_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/fuzz/journal_fuzzer.o $(OBJ_DIR)/f
 
 test: $(TEST_BIN) $(DIFF_TEST_BIN) $(FUZZ_BIN) $(JOURNAL_FUZZ_BIN) $(BENCH_TEST_BIN) $(INDEX_TEST_BIN) \
 		$(ALLOC_TEST_BIN) $(MARKET_DATA_TEST_BIN) $(SIM_TEST_BIN) $(JOURNAL_TEST_BIN) $(PIPELINE_TEST_BIN) \
-		$(CLI_TEST_BIN) $(FIX_TEST_BIN) $(FIX_FUZZ_BIN) $(ITCH_BIN) $(ITCH_TEST_BIN) $(ITCH_FUZZ_BIN) replay-demo scenarios
+		$(CLI_TEST_BIN) $(FIX_TEST_BIN) $(FIX_FUZZ_BIN) $(ITCH_BIN) $(ITCH_TEST_BIN) $(ITCH_FUZZ_BIN) $(DUEL_TEST_BIN) \
+		replay-demo scenarios
 	./$(TEST_BIN)
 	./$(CLI_TEST_BIN)
 	./$(FIX_TEST_BIN)
@@ -190,6 +205,7 @@ test: $(TEST_BIN) $(DIFF_TEST_BIN) $(FUZZ_BIN) $(JOURNAL_FUZZ_BIN) $(BENCH_TEST_
 	./$(ITCH_BIN) generate $(BUILD_DIR)/itch-smoke.itch --minutes 1 --verify
 	./$(ITCH_BIN) replay $(BUILD_DIR)/itch-smoke.itch --symbol ACME
 	./$(SIM_TEST_BIN)
+	./$(DUEL_TEST_BIN)
 	./$(JOURNAL_TEST_BIN)
 	./$(PIPELINE_TEST_BIN)
 	./$(MARKET_DATA_TEST_BIN)
@@ -232,6 +248,10 @@ benchmark: $(BENCH_BIN)
 # End-to-end latency through the gateway, matcher, and publisher threads at one million requests per second.
 pipeline-benchmark: $(PIPELINE_BENCH_BIN)
 	./$(PIPELINE_BENCH_BIN) --rate 1000000
+
+# Three-minute duels played side by side, by number of threads.
+duel-benchmark: $(DUEL_BENCH_BIN)
+	./$(DUEL_BENCH_BIN)
 
 format:
 	$(CLANG_FORMAT) -i $(SOURCES)

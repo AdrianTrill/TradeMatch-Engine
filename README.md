@@ -99,6 +99,7 @@ This is the kind of systems problem that rewards precision more than size. A mat
 - An interactive command line, and scripted scenarios with golden transcripts for each matching rule
 - A FIX 4.2 order-entry gateway over TCP, with a client for interactive trading and latency measurement
 - An agent-based market simulator with full trading sessions, and a live terminal UI to watch it
+- Duels: two sides trading one simulated market under the same rules, and many such games at once, for training
 - A browser playground: the simulator and the command line compiled to WebAssembly, deployed to GitHub Pages
 - Python bindings for the book, the simulator, and ITCH replay, with a market microstructure notebook
 - Trading in the browser against the simulator's agents: an order ticket, orders on the chart that drag to a new price, and live P&L
@@ -297,6 +298,8 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   │   ├── order_index.hpp
 │   │   ├── socket.hpp
 │   │   └── spin.hpp
+│   ├── duel.hpp
+│   ├── duel_batch.hpp
 │   ├── fix.hpp
 │   ├── fix_gateway.hpp
 │   ├── itch.hpp
@@ -314,6 +317,8 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 ├── src/
 │   ├── cli.cpp
 │   ├── codec.cpp
+│   ├── duel.cpp
+│   ├── duel_batch.cpp
 │   ├── file_io.cpp
 │   ├── fix.cpp
 │   ├── fix_gateway.cpp
@@ -333,6 +338,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   │   ├── map_order_book.cpp
 │   │   └── map_order_book.hpp
 │   ├── benchmark_main.cpp
+│   ├── duel_main.cpp
 │   ├── journaled_book.hpp
 │   ├── pipeline_main.cpp
 │   ├── system_info.hpp
@@ -343,6 +349,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   ├── bench_tests.cpp
 │   ├── cli_tests.cpp
 │   ├── differential_tests.cpp
+│   ├── duel_tests.cpp
 │   ├── fix_tests.cpp
 │   ├── itch_tests.cpp
 │   ├── journal_tests.cpp
@@ -554,7 +561,7 @@ make scenarios                                    # check every scenario against
 
 Every simulated day is a full exchange session: an opening call auction, continuous trading, a closing call auction, then day-order expiry before the next open. During the auctions the screen shows the indicative price, matched volume, and surplus as orders arrive. Every agent order carries an owner and self-trade prevention, and the `STP` counter shows how often an agent would have traded with itself.
 
-Orders can also come from outside the simulation: `MarketSimulator::submit`, `cancel`, and `replace` send them at the current simulated time, under the simulator's own order IDs. They meet the agents' orders like any other, are journaled with theirs, and count in the stats, while cancels and replaces reach only outside orders. The [browser playground](#try-it-in-your-browser) uses them to let visitors trade.
+Orders can also come from outside the simulation: `MarketSimulator::submit`, `cancel`, and `replace` send them at the current simulated time, under the simulator's own order IDs. They meet the agents' orders like any other, are journaled with theirs, and count in the stats, while cancels and replaces reach only outside orders. The [browser playground](#try-it-in-your-browser) uses them to let visitors trade, and they are part of the [Python bindings](#python-and-market-microstructure).
 
 The screen shows ten levels of depth per side with size bars, the spread and mid, the trade tape with the aggressor side and auction prints, one-second candles, the session clock, and live counters. These include the engine's request latency (p50 and p99, market data publishing included).
 
@@ -564,6 +571,8 @@ The screen shows ten levels of depth per side with size bars, the spread and mid
 <p align="center"><em><code>make tui</code>: trading agents on the engine, from the opening call auction into continuous trading.</em></p>
 
 A seed always replays the same market, on every platform. The standard library's random distributions produce different sequences with libc++, libstdc++, and the MSVC STL, so the simulator uses its own, and it is compiled without floating-point contraction (fused multiply-add). A golden-fingerprint test checks the stats and the entire book after a simulated day on Linux, macOS, and Windows in CI.
+
+By default one random generator drives the whole market, so an outside order changes every draw after it, the hidden fair value's included: two people who trade the same seed soon trade different markets. `SimulationConfig::random_streams = RandomStreams::Separate` gives the fair value and every agent a stream of their own, in which a draw depends only on the seed, on who draws, and on the simulated time. Someone who trades 300 shares every four seconds then leaves the fair value exactly where it would have been, and the middle price 0.06 ticks from where it would have been on average over three minutes, against 59 ticks with one generator (40 seeds). It is an option because existing seeds must keep replaying their markets.
 
 | Option | Default | Effect |
 | --- | --- | --- |
@@ -583,7 +592,18 @@ To record a GIF like the one above with [agg](https://github.com/asciinema/agg):
 agg --font-size 14 --theme monokai --last-frame-duration 3 tui.cast tui.gif
 ```
 
-`--journal FILE` records every command the session sends to the engine; see the next section.
+`--journal FILE` records every command the session sends to the engine; see [below](#journal-snapshots-and-replay).
+
+### Duels
+
+A `Duel` ([include/tradematch/duel.hpp](include/tradematch/duel.hpp)) is a game between two sides, a player and a program, who trade one simulated market for three minutes. Its rules leave only their decisions to tell them apart:
+
+- **The same start.** Each side begins with $100,000 and may be up to 1,000 shares long or short. Its open orders count toward that limit as if they had filled, so nothing can take it further.
+- **The same view.** A side sees ten levels of the book, the last 30 seconds' prices and aggressive volume, its own account, and the time left. One function puts that together, from the public market data feed; it is never given the simulator, so the hidden fair value can't reach it.
+- **One move a second.** A program quotes a bid and an ask, takes at a price, or holds, at most once a second, so being faster doesn't help it.
+- **One closing price.** When the time is up, both sides' orders are cancelled. The closing auction, which neither can join, then sets the price that values both positions.
+
+A game depends only on its seed and on what the two sides send, so replaying their orders replays it exactly, on every platform. `DuelBatch` ([include/tradematch/duel_batch.hpp](include/tradematch/duel_batch.hpp)) plays many games side by side on a pool of threads, one second at a time, which is how a program can learn to play from [Python](#python-and-market-microstructure) at [about 150 games a second](#simulating-duels).
 
 ## Journal, Snapshots, and Replay
 
@@ -800,6 +820,15 @@ simulator = tm.MarketSimulator(seed=42, market_makers=1)  # agent counts, volati
 simulator.run_day()
 trades, quotes = simulator.take_trades(), simulator.take_quotes()  # every trade, and the top of book every 10 ms
 
+simulator.submit("ACME", tm.Side.BUY, 100, 9_990)  # an order of your own, which meets the agents' like any other
+
+duels = tm.DuelBatch(1_024)                       # three-minute duels, stepped a second at a time on every core
+duels.reset(range(1_024))                         # a seed for each
+duels.moves["kind"] = tm.MoveKind.QUOTE           # NumPy arrays over the engine's own memory, by game and seat
+duels.moves["bid_price"] = duels.observations["bid_prices"][..., 0]
+duels.moves["bid_quantity"] = 100
+duels.step()                                      # makes every move, then runs every market for a second
+
 replica = tm.ItchReplica("20191230.BX_ITCH_50", watch=["GDX"])
 replica.advance("10:00")                          # the books as of 10:00; the next call carries on from there
 replica.top_of_book("GDX"), replica.take_trades()  # trades come with the side that took liquidity
@@ -818,7 +847,7 @@ pip install ".[test]" && pytest                # the package and its tests
 pip install ".[notebook]" && jupyter lab notebooks/market_microstructure.ipynb
 ```
 
-**Tests.** [python/tests](python/tests) checks the book's rules from Python: price-time priority, time in force, rejects, replaces that keep or lose their place, icebergs, stops, self-trade prevention, and call auctions. A seed must replay the same market, in threads too. The simulator's tape must agree with the engine's own market-data feed, a market without market makers must have wider spreads, one without execution traders less persistent order flow, and a busy simulator must refuse other threads. The ITCH tests replay a file encoded byte by byte with `struct.pack` from the specification, independently of the C++ encoder, stopping partway through the day and carrying on.
+**Tests.** [python/tests](python/tests) checks the book's rules from Python: price-time priority, time in force, rejects, replaces that keep or lose their place, icebergs, stops, self-trade prevention, and call auctions. A seed must replay the same market, in threads too. The simulator's tape must agree with the engine's own market-data feed, a market without market makers must have wider spreads, one without execution traders less persistent order flow, and a busy simulator must refuse other threads. Orders sent into the simulator must trade, rest, amend, and cancel there, and reach none of the agents' own. A batch of duels must do what its arrays say, end the same on any number of threads, and keep its arrays alive for as long as anyone holds them. The ITCH tests replay a file encoded byte by byte with `struct.pack` from the specification, independently of the C++ encoder, stopping partway through the day and carrying on.
 
 ## Example Workflow
 
@@ -914,13 +943,24 @@ The benchmark tooling has its own tests ([tests/bench_tests.cpp](tests/bench_tes
 
 The simulator suite ([tests/simulator_tests.cpp](tests/simulator_tests.cpp)) runs whole trading days:
 
-- a seed replays identically, and seed 42 reproduces a golden fingerprint of the stats and every resting order on every CI platform; without execution traders, it reproduces the fingerprint of the market before they were added, so the other agents are unchanged
+- a seed replays identically, and seed 42 reproduces a golden fingerprint of the stats and every resting order on every CI platform; without execution traders, it reproduces the fingerprint of the market before they were added, so the other agents are unchanged; and separate random streams have a golden fingerprint of their own
 - sessions cycle through the opening auction, continuous trading, the closing auction, and the close, with the book in the matching phase and never crossed during continuous trading
 - auctions attract an indicative price and execute, and each finished day records its closing price
 - the agents produce a busy, valid market: over 10,000 requests a simulated minute without a single reject, self-trade prevention at work, a deep book, and prices that track fair value
 - the execution traders' requests, picked out of a journaled day by owner, are IOC and DAY limit orders of 100 or 200 shares, sent only in continuous trading, many to each parent; the lag-1 autocorrelation of aggressive order signs is above 0.4 with them and below 0.25 without, and the market they make replays identically
+- with separate random streams, however a visitor trades, the fair value takes the same path, and after one small trade over 99% of the prints from the next second on are the same as if nobody had visited; with one generator the same trades do change the fair value, which shows that the check can tell
 
 CTest also runs the terminal UI headless for 60 frames as a smoke test.
+
+The duel suite ([tests/duel_tests.cpp](tests/duel_tests.cpp)) checks the rules of the game:
+
+- **fairness**: a game in which both sides trade at random is journaled, and the journal, which holds every command the exchange received and nothing else, is replayed in a bare engine, where there is no fair value to leak; every observation both sides made, and both final accounts, must come out exactly the same
+- both sides start level, trade until the bell, lose their open orders then, and are valued at the closing auction's price
+- a second move within a second is refused, quotes never take, and a quote that stays at its price keeps its place in the queue
+- neither side can reach the other's orders or the agents', and random play that presses against the position limit never gets past it, with resting orders, waiting stops, and replaces all counted
+- a game reproduces its golden result on every CI platform, and plays the same alone, in a batch, and on 1, 3, or 8 threads, second by second
+
+Mutation testing checked these tests and the simulator's: each of 15 bugs planted in the duels and the random streams made one of them fail, down to a thousandth of the fair value leaking into one observed price.
 
 The journal suite ([tests/journal_tests.cpp](tests/journal_tests.cpp)) covers persistence end to end:
 
@@ -1055,6 +1095,25 @@ Journaling adds about 14 ns per request, most of it varint encoding; the CRC-32C
 ./build/tradematch_replay bench.tmj                                                # rebuild the final book
 ```
 
+### Simulating duels
+
+`tradematch_duel_benchmark` plays 200 three-minute [duels](#duels) side by side, with both sides quoting the best prices once a second, and checks that every run ends with the same values, whatever its number of threads. The best of 5 runs on the Apple M4, which was busy with other programs at the time:
+
+| threads | duels/s | decisions/s for each side | speedup |
+| ---: | ---: | ---: | ---: |
+| 1 | 35 | 6,300 | 1.0x |
+| 2 | 61 | 10,900 | 1.7x |
+| 4 | 93 | 16,800 | 2.7x |
+| 8 | 151 | 27,200 | 4.3x |
+| 10 | 151 | 27,100 | 4.3x |
+
+With its auctions and warm-up, a duel is 198 simulated seconds, so this is about 30,000 times faster than real time. The M4 has four fast cores and six efficient ones, so each game goes to whichever thread is free next rather than being assigned to one in advance. Driving the batch from Python costs nothing measurable: with NumPy filling in the moves, less than 0.5% of the time is spent in Python.
+
+```bash
+make duel-benchmark
+./build/tradematch_duel_benchmark --games 1000 --threads 8
+```
+
 ## Continuous Integration
 
 Every push runs three workflows:
@@ -1063,11 +1122,11 @@ Every push runs three workflows:
 | --- | --- | --- |
 | CI | Linux / GCC, Linux / Clang, macOS / Apple Clang, Windows / MSVC | Release build with warnings as errors, then the full test suite |
 | CI | Sanitizers | Every test under AddressSanitizer (with leak detection) and UndefinedBehaviorSanitizer |
-| CI | Thread sanitizer | Every test under ThreadSanitizer, covering the pipeline's threads and the journal's I/O thread |
+| CI | Thread sanitizer | Every test under ThreadSanitizer, covering the pipeline's threads, the journal's I/O thread, and the duels' thread pool |
 | CI | Format | `clang-format --dry-run --Werror` on every source file |
 | CI | Lint | `clang-tidy` with the bugprone, performance, modernize, readability, and clang-analyzer families as errors, the Python binding included |
 | CI | Python / Linux, macOS, Windows | The Python package built with warnings as errors, then its pytest suite; on Linux, the notebook executed end to end |
-| CI | Smoke tests | Every scenario's transcript matches its golden file. `tradematch_benchmark` and `tradematch_pipeline_benchmark` run short workloads, `tradematch_tui` renders 60 frames headless, and a journaled session replays to the same state hash, under CTest on every platform. The pipeline benchmark also checks its book against a single-threaded replay |
+| CI | Smoke tests | Every scenario's transcript matches its golden file. `tradematch_benchmark`, `tradematch_pipeline_benchmark`, and `tradematch_duel_benchmark` run short workloads, `tradematch_tui` renders 60 frames headless, and a journaled session replays to the same state hash, under CTest on every platform. The pipeline benchmark also checks its book against a single-threaded replay, and the duel benchmark that games end the same on any number of threads |
 | CI | Coverage | Engine line coverage must stay at or above 95% (currently 97% of lines and 86% of branches); the HTML report is uploaded as an artifact and the summary appears on the run page |
 | Fuzz | Differential soak | 10 million random operations compared against the reference book |
 | Fuzz | libFuzzer | Four targets (order flow, journal and snapshot decoding, the FIX gateway, and ITCH) fuzzed under ASan + UBSan: 60 seconds per push and 20 minutes nightly. Each corpus is cached between runs, so coverage keeps growing |

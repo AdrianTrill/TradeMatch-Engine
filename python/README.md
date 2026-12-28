@@ -6,7 +6,7 @@ NASDAQ TotalView-ITCH 5.0 files. Prices are integer ticks: cents in the simulato
 
 ```bash
 pip install .            # from a clone of the repository; builds the C++ extension with CMake
-pip install ".[test]"    # with pytest, for python -m pytest
+pip install ".[test]"    # with pytest and NumPy, for python -m pytest
 ```
 
 ## The order book
@@ -48,6 +48,51 @@ arguments, so experiments are a loop away. The execution traders (`execution_tra
 parent orders of 3,000 to 30,000 shares in child orders of 100 or 200 shares, which makes order flow persistent, as
 algorithms slicing large orders make it in real markets; `execution_traders=0` turns them off. `step()`, `run()`, and
 `run_day()` release the GIL, so simulators in separate threads run in parallel.
+
+You can trade in it too. Your orders meet the agents' like any others, and only yours can be replaced or cancelled:
+
+```python
+simulator = tm.MarketSimulator(seed=42, random_streams=tm.RandomStreams.SEPARATE)
+simulator.run(10.0)                                                      # past the opening auction
+bid, _, ask, _ = simulator.top_of_book("ACME")
+simulator.submit("ACME", tm.Side.BUY, 500, ask, time_in_force=tm.TimeInForce.IOC).filled_quantity
+order = simulator.submit("ACME", tm.Side.BUY, 300, bid - 5)              # rests; the simulator picks its ID
+simulator.replace("ACME", order.order_id, tm.Side.BUY, 200, bid - 5)     # a smaller order keeps its place in the queue
+simulator.cancel("ACME", order.order_id)
+```
+
+By default one random generator drives the whole market, so a single order of yours changes everything random that comes
+after it, the fair value included. With `random_streams=tm.RandomStreams.SEPARATE` the fair value and each agent have a
+stream of their own, and the fair value takes the same path whatever you do. Compare strategies on the same seeds that
+way: they meet the same market, so far fewer games tell them apart. Both options replay a seed exactly, as two
+different markets.
+
+## Duels
+
+A duel is a three-minute game between two sides who trade one simulated market, starting with the same $100,000 and the
+same limit of 1,000 shares long or short. `DuelBatch` plays many at once, on every core. Its arrays are NumPy views of
+the engine's own memory, indexed by game and seat, so a program can read what every side sees and write every side's move
+without a loop or a copy:
+
+```python
+import numpy as np
+
+duels = tm.DuelBatch(1_024)
+duels.reset(range(1_024))                                                # a seed for each game
+seen, moves = duels.observations, duels.moves
+while not duels.finished:
+    moves["kind"] = tm.MoveKind.QUOTE                                    # both sides quote 200 shares at the best prices
+    moves["bid_price"], moves["ask_price"] = seen["bid_prices"][..., 0], seen["ask_prices"][..., 0]
+    moves["bid_quantity"] = moves["ask_quantity"] = 200
+    duels.step()                                                         # a second of all 1,024 markets
+profit = duels.values[:, tm.Seat.AI] - 10_000_000                        # in cents, at the closing price
+```
+
+An observation holds what a person at the same market would see: ten levels of the book, the last 30 seconds' middle
+prices and aggressive volume, the side's own cash, shares, and quotes, and the seconds left. It never holds the fair
+value. A move, of which each side makes at most one a second, holds, quotes a bid and an ask, or buys or sells up to a
+quantity at a price or better. Quotes never take, and every order is cut to fit the position limit. Results depend only
+on the seeds and the moves, not on the number of threads.
 
 ## ITCH replay
 

@@ -11,22 +11,17 @@ namespace tradematch {
 
 namespace {
 
-// The standard distributions are implementation-defined and yield different sequences with libc++, libstdc++, and the
-// MSVC STL. These portable versions, with floating-point contraction disabled for this file, make a seed replay the
-// same market on every platform.
-double unit_interval(std::mt19937_64& rng) {
-    return static_cast<double>(rng() >> 11U) * 0x1.0p-53;
+// SplitMix64: a counter stepped by kGolden and scrambled by mix() is a random generator whose whole state is one
+// number, so a stream can start anywhere at no cost.
+constexpr std::uint64_t kGolden = 0x9E3779B97F4A7C15ULL;
+
+constexpr std::uint64_t mix(std::uint64_t value) noexcept {
+    value = (value ^ (value >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    value = (value ^ (value >> 27U)) * 0x94D049BB133111EBULL;
+    return value ^ (value >> 31U);
 }
 
-// Irwin-Hall approximation of a standard normal: twelve uniforms sum to mean 6 and variance 1. It needs only
-// correctly rounded additions, where Box-Muller's log and cos can differ in the last bit between math libraries.
-double standard_normal(std::mt19937_64& rng) {
-    double sum = 0.0;
-    for (int index = 0; index < 12; ++index) {
-        sum += unit_interval(rng);
-    }
-    return sum - 6.0;
-}
+constexpr OwnerId kFairValue = 0;  // draws for the fair value, since agents' owner IDs start at 1
 
 // A large order an execution trader has been given to buy or sell on one symbol, which it works in child orders.
 struct ParentOrder {
@@ -169,8 +164,10 @@ void MarketSimulator::step() {
     feed_->set_time(now_);
     journaled_.set_time(now_);
 
-    for (auto& instrument : symbols_) {
-        instrument.fair += config_.volatility * standard_normal(rng_);
+    for (std::size_t index = 0; index < symbols_.size(); ++index) {
+        Instrument& instrument = symbols_[index];
+        begin_draws(kFairValue, index);
+        instrument.fair += config_.volatility * standard_normal();
         if (chance(config_.news_probability)) {
             const auto jump = static_cast<double>(uniform(15, 45));
             instrument.fair += chance(0.5) ? jump : -jump;
@@ -185,6 +182,7 @@ void MarketSimulator::step() {
     if (phase_ != SessionPhase::Closed) {
         for (auto& agent : agents_) {
             for (std::size_t index = 0; index < symbols_.size(); ++index) {
+                begin_draws(agent.owner, index);
                 if (chance(agent.activity)) {
                     act(agent, index);
                 }
@@ -318,7 +316,7 @@ void MarketSimulator::quote(Agent& agent, std::size_t index) {
                 if (current) {
                     OrderRequest move{slot, side, OrderType::Limit, size, price, TimeInForce::Day, !auction};
                     move.owner = agent.owner;
-                    const auto start = std::chrono::steady_clock::now();
+                    const auto start = request_start();
                     const auto result = journaled_.replace(instrument.id, move);
                     record_latency(start);
                     ++stats_.requests;
@@ -551,7 +549,7 @@ Quantity MarketSimulator::send(Agent& agent, std::size_t index, OrderRequest ord
 
 // Sends an order to the exchange, timed, and counted in the stats.
 SubmitResult MarketSimulator::place(std::size_t index, const OrderRequest& order) {
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = request_start();
     const SubmitResult result = journaled_.submit(symbols_[index].id, order);
     record_latency(start);
 
@@ -597,7 +595,7 @@ CancelResult MarketSimulator::cancel(std::size_t symbol_index, OrderId order_id)
         ++stats_.rejects_by_reason[RejectReason::UnknownOrder];
         return CancelResult{order_id, false, RejectReason::UnknownOrder, 0, "no outside order has this ID"};
     }
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = request_start();
     const CancelResult result = journaled_.cancel(symbol, order_id);
     record_latency(start);
     if (!result.cancelled) {
@@ -620,7 +618,7 @@ ReplaceResult MarketSimulator::replace(std::size_t symbol_index, const OrderRequ
         rejected.message = "no outside order has this ID";
         return rejected;
     }
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = request_start();
     const ReplaceResult result = journaled_.replace(symbol, replacement);
     record_latency(start);
     if (!result.replaced) {
@@ -634,7 +632,7 @@ ReplaceResult MarketSimulator::replace(std::size_t symbol_index, const OrderRequ
 }
 
 void MarketSimulator::cancel(Agent& agent, std::size_t index, OrderId order_id) {
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = request_start();
     journaled_.cancel(symbols_[index].id, order_id);
     record_latency(start);
     ++stats_.requests;
@@ -656,6 +654,12 @@ void MarketSimulator::prune(Agent& agent) {
     }
 }
 
+// The time, if latency is measured. Reading the clock takes about as long as matching an order, so it isn't read for
+// nothing.
+std::chrono::steady_clock::time_point MarketSimulator::request_start() const {
+    return config_.measure_latency ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+}
+
 void MarketSimulator::record_latency(std::chrono::steady_clock::time_point start) {
     if (config_.measure_latency) {
         latency_->record(static_cast<std::uint64_t>(
@@ -667,8 +671,42 @@ Price MarketSimulator::tick(double price) noexcept {
     return std::max<Price>(1, static_cast<Price>(std::llround(price)));
 }
 
+// Starts the draws of an agent, or of the fair value, on one symbol at this step. With separate streams they then
+// depend on nothing but the seed, who draws, and when.
+void MarketSimulator::begin_draws(OwnerId owner, std::size_t index) noexcept {
+    if (config_.random_streams == RandomStreams::Separate) {
+        const std::uint64_t who = (std::uint64_t{owner} << 32U) | static_cast<std::uint64_t>(index);
+        stream_ = mix(mix(mix(config_.seed + kGolden) + who) + static_cast<std::uint64_t>(now_));
+    }
+}
+
+std::uint64_t MarketSimulator::draw() {
+    if (config_.random_streams == RandomStreams::Shared) {
+        return rng_();
+    }
+    stream_ += kGolden;
+    return mix(stream_);
+}
+
+// The standard distributions are implementation-defined and yield different sequences with libc++, libstdc++, and the
+// MSVC STL. These portable versions, with floating-point contraction disabled for this file, make a seed replay the
+// same market on every platform.
+double MarketSimulator::unit_interval() {
+    return static_cast<double>(draw() >> 11U) * 0x1.0p-53;
+}
+
+// Irwin-Hall approximation of a standard normal: twelve uniforms sum to mean 6 and variance 1. It needs only
+// correctly rounded additions, where Box-Muller's log and cos can differ in the last bit between math libraries.
+double MarketSimulator::standard_normal() {
+    double sum = 0.0;
+    for (int index = 0; index < 12; ++index) {
+        sum += unit_interval();
+    }
+    return sum - 6.0;
+}
+
 bool MarketSimulator::chance(double probability) {
-    return unit_interval(rng_) < probability;
+    return unit_interval() < probability;
 }
 
 std::uint64_t MarketSimulator::uniform(std::uint64_t low, std::uint64_t high) {
@@ -676,9 +714,9 @@ std::uint64_t MarketSimulator::uniform(std::uint64_t low, std::uint64_t high) {
     // Redrawing values from the final partial block of `span` keeps every result equally likely.
     constexpr std::uint64_t kMax = std::numeric_limits<std::uint64_t>::max();
     const std::uint64_t limit = kMax - (kMax % span);
-    std::uint64_t value = rng_();
+    std::uint64_t value = draw();
     while (value >= limit) {
-        value = rng_();
+        value = draw();
     }
     return low + (value % span);
 }

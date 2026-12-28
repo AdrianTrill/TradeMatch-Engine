@@ -84,7 +84,7 @@ if(WIN32)
     target_link_libraries(tradematch_engine PUBLIC ws2_32)
 endif()
 
-add_library(tradematch_sim src/simulator.cpp)
+add_library(tradematch_sim src/duel.cpp src/duel_batch.cpp src/simulator.cpp)
 target_link_libraries(tradematch_sim PUBLIC tradematch_engine PRIVATE tradematch_project_options)
 # A fused multiply-add rounds differently from a separate multiply and add, so the simulator disables contraction to
 # replay a seed identically on every CPU. MSVC does not contract by default.
@@ -149,6 +149,10 @@ target_link_libraries(tradematch_benchmark PRIVATE tradematch_bench_support trad
 add_executable(tradematch_pipeline_benchmark bench/pipeline_main.cpp)
 target_link_libraries(tradematch_pipeline_benchmark PRIVATE tradematch_bench_support tradematch_project_options)
 
+add_executable(tradematch_duel_benchmark bench/duel_main.cpp)
+target_include_directories(tradematch_duel_benchmark PRIVATE ${PROJECT_SOURCE_DIR}/bench)
+target_link_libraries(tradematch_duel_benchmark PRIVATE tradematch_sim tradematch_project_options)
+
 include(CTest)
 
 if(BUILD_TESTING)
@@ -165,6 +169,10 @@ if(BUILD_TESTING)
     target_link_libraries(tradematch_simulator_tests PRIVATE tradematch_sim tradematch_project_options)
     add_test(NAME tradematch_simulator_tests COMMAND tradematch_simulator_tests)
     add_test(NAME tradematch_tui_smoke COMMAND tradematch_tui --frames 60 --speed 4 --no-sleep --headless)
+
+    add_executable(tradematch_duel_tests tests/duel_tests.cpp)
+    target_link_libraries(tradematch_duel_tests PRIVATE tradematch_sim tradematch_project_options)
+    add_test(NAME tradematch_duel_tests COMMAND tradematch_duel_tests)
 
     add_executable(tradematch_journal_tests tests/journal_tests.cpp)
     target_include_directories(tradematch_journal_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
@@ -253,6 +261,8 @@ if(BUILD_TESTING)
     # Also checks that the threaded pipeline's book matches a single-threaded replay.
     add_test(NAME tradematch_pipeline_benchmark_smoke
              COMMAND tradematch_pipeline_benchmark --ops 50000 --warmup 5000 --prefill 1000 --share-cores)
+    # Also checks that duels end the same on any number of threads.
+    add_test(NAME tradematch_duel_benchmark_smoke COMMAND tradematch_duel_benchmark --games 8 --seconds 10 --runs 2)
 endif()
 
 if(TRADEMATCH_LIBFUZZER)

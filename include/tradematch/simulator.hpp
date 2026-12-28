@@ -30,6 +30,14 @@ enum class SessionPhase : std::uint8_t {
 
 const char* to_string(SessionPhase phase) noexcept;
 
+// Where a simulated market's random numbers come from.
+enum class RandomStreams : std::uint8_t {
+    Shared,   // one generator, drawn from in turn: an outside order shifts every draw after it, the fair value's
+              // included
+    Separate  // the fair value and each agent have streams of their own at every step: an outside order changes only
+              // what the agents make of the book it leaves, so everyone who trades a seed meets the same market
+};
+
 struct SimulationConfig {
     std::uint64_t seed{7};
     std::vector<std::string> symbols{"ACME"};
@@ -45,6 +53,7 @@ struct SimulationConfig {
     std::size_t execution_traders{2};
     double volatility{0.35};        // fair-value standard deviation per step, in ticks
     double news_probability{4e-4};  // chance per step of a jump in fair value
+    RandomStreams random_streams{RandomStreams::Shared};
     bool measure_latency{true};
 };
 
@@ -62,9 +71,9 @@ struct SimulationStats {
 // auction, continuous trading, a closing call auction, and day-order expiry. Market makers quote several levels per
 // side, noise traders post and cancel passive orders and send marketable ones, momentum traders chase trends,
 // execution traders slice large parent orders into many small child orders, and a "whale" works large icebergs and
-// stop orders. Everything is driven by one seeded random generator and simulated time, so a given configuration
-// replays identically. With a journal, every engine command is recorded, and replaying the journal rebuilds the exact
-// same books.
+// stop orders. Everything is driven by seeded random numbers and simulated time, so a given configuration replays
+// identically. With a journal, every engine command is recorded, and replaying the journal rebuilds the exact same
+// books.
 class MarketSimulator {
 public:
     explicit MarketSimulator(SimulationConfig config = {}, JournalWriter* journal = nullptr);
@@ -174,13 +183,19 @@ private:
     void check_outside_owner(OwnerId owner) const;
     void cancel(Agent& agent, std::size_t index, OrderId order_id);
     void prune(Agent& agent);
+    std::chrono::steady_clock::time_point request_start() const;
     void record_latency(std::chrono::steady_clock::time_point start);
     static Price tick(double price) noexcept;
+    void begin_draws(OwnerId owner, std::size_t index) noexcept;
+    std::uint64_t draw();
+    double unit_interval();
+    double standard_normal();
     bool chance(double probability);
     std::uint64_t uniform(std::uint64_t low, std::uint64_t high);
 
     SimulationConfig config_;
-    std::mt19937_64 rng_;
+    std::mt19937_64 rng_;      // RandomStreams::Shared
+    std::uint64_t stream_{0};  // RandomStreams::Separate: the state of the stream being drawn from
     MatchingEngine engine_;
     JournaledEngine journaled_;  // every state change goes through here, so it can be journaled
     std::unique_ptr<MarketDataFeed> feed_;

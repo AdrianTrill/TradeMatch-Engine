@@ -1,18 +1,21 @@
 #include "tradematch/journal.hpp"
 #include "tradematch/simulator.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -190,6 +193,89 @@ void test_seed_replays_on_every_platform() {
            "Without execution traders, seed 42 should replay the market of the other agents alone, but its "
            "fingerprint is " +
                std::to_string(without_value) + ".");
+
+    // Separate random streams make another market of the same seed, just as reproducible.
+    auto separate = short_day(42);
+    separate.random_streams = tradematch::RandomStreams::Separate;
+    const std::uint64_t separate_value = fingerprint_of(separate);
+    expect(separate_value == 0x713DCCDFF48CFCD8U,
+           "With separate random streams, seed 42 should replay one market everywhere, but its fingerprint is " +
+               std::to_string(separate_value) + ".");
+}
+
+// A market as its public tape and its hidden fair value show it.
+struct Recording final : public tradematch::OrderFeedListener {
+    using Print = std::tuple<tradematch::Timestamp, tradematch::Price, tradematch::Quantity, tradematch::Side>;
+
+    explicit Recording(const tradematch::MarketSimulator& market) : simulator(&market) {}
+
+    void on_order_events(tradematch::SymbolId /*symbol*/,
+                         std::span<const tradematch::OrderEvent> /*events*/,
+                         std::span<const tradematch::Trade> trades) override {
+        for (const tradematch::Trade& trade : trades) {
+            prints.emplace_back(simulator->now(), trade.price, trade.quantity, trade.aggressor_side);
+        }
+    }
+
+    // The share of the prints from `start` on that another recording has too.
+    double shared_with(const Recording& other, tradematch::Timestamp start) const {
+        std::vector<Print> mine = prints;
+        std::vector<Print> theirs = other.prints;
+        std::erase_if(mine, [start](const Print& print) { return std::get<0>(print) < start; });
+        std::ranges::sort(mine);
+        std::ranges::sort(theirs);
+        std::vector<Print> common;
+        std::ranges::set_intersection(mine, theirs, std::back_inserter(common));
+        return static_cast<double>(common.size()) / static_cast<double>(mine.size());
+    }
+
+    const tradematch::MarketSimulator* simulator;
+    std::vector<Print> prints;
+    std::vector<tradematch::Price> fair;  // after every step
+};
+
+// A minute of a market in which a visitor buys 100 shares ten seconds in, and with `active` trades 300 more every two
+// seconds from then on, or with neither only watches.
+Recording visit(std::uint64_t seed, tradematch::RandomStreams streams, bool buys, bool active) {
+    auto config = short_day(seed);
+    config.continuous = 60 * kSecond;
+    config.random_streams = streams;
+    tradematch::MarketSimulator sim(config);
+    Recording recording(sim);
+    sim.set_order_listener(&recording);
+    const auto trade = [&](tradematch::Side side, tradematch::Quantity quantity) {
+        tradematch::OrderRequest order{0, side, tradematch::OrderType::Market, quantity, 0};
+        order.owner = sim.participant_owner();
+        expect(sim.submit(0, order).filled_quantity > 0U, "The visitor's order should trade.");
+    };
+    while (sim.now() < 60 * kSecond) {
+        sim.step();
+        recording.fair.push_back(sim.fair_value(0));
+        if (buys && sim.now() == 10 * kSecond) {
+            trade(tradematch::Side::Buy, 100);
+        } else if (active && sim.now() > 10 * kSecond && sim.now() % (2 * kSecond) == 0) {
+            trade(sim.now() % (4 * kSecond) == 0 ? tradematch::Side::Buy : tradematch::Side::Sell, 300);
+        }
+    }
+    sim.set_order_listener(nullptr);
+    return recording;
+}
+
+void test_separate_streams_give_everyone_the_same_market() {
+    using tradematch::RandomStreams;
+    bool shared_fair_differs = false;
+    for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+        const Recording watched = visit(seed, RandomStreams::Separate, false, false);
+        expect(visit(seed, RandomStreams::Separate, true, true).fair == watched.fair,
+               "However a visitor trades, the fair value should take the same path.");
+        const double shared = visit(seed, RandomStreams::Separate, true, false).shared_with(watched, 11 * kSecond);
+        expect(shared > 0.99,
+               "After one small trade the agents should go on as they would have, but only " + std::to_string(shared) +
+                   " of the prints are the same.");
+        shared_fair_differs = shared_fair_differs || visit(seed, RandomStreams::Shared, true, true).fair !=
+                                                         visit(seed, RandomStreams::Shared, false, false).fair;
+    }
+    expect(shared_fair_differs, "With one generator, a visitor's trades change the fair value: the check can tell.");
 }
 
 void test_session_names() {
@@ -438,6 +524,7 @@ int run_all_tests() {
     const std::vector<TestCase> tests = {
         {"same_seed_replays_identically", test_same_seed_replays_identically},
         {"seed_replays_on_every_platform", test_seed_replays_on_every_platform},
+        {"separate_streams_give_everyone_the_same_market", test_separate_streams_give_everyone_the_same_market},
         {"session_names", test_session_names},
         {"sessions_cycle_through_auctions", test_sessions_cycle_through_auctions},
         {"agents_exercise_the_engine", test_agents_exercise_the_engine},

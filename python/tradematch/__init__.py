@@ -11,6 +11,7 @@ TotalView-ITCH 5.0 replay. Prices are integer ticks: cents in the simulator, and
     [(60, 10050)]
 """
 
+import enum
 import os
 import re
 
@@ -19,11 +20,13 @@ from ._tradematch import (
     AuctionResult,
     BookSnapshot,
     CancelResult,
+    DuelBatch,
     MarketSimulator,
     OrderBook,
     OrderRequest,
     OrderType,
     PriceLevel,
+    RandomStreams,
     RejectReason,
     ReplaceResult,
     RestingOrder,
@@ -43,15 +46,19 @@ __all__ = [
     "AuctionResult",
     "BookSnapshot",
     "CancelResult",
+    "DuelBatch",
     "ItchReplica",
     "MarketSimulator",
+    "MoveKind",
     "OrderBook",
     "OrderRequest",
     "OrderType",
     "PriceLevel",
+    "RandomStreams",
     "RejectReason",
     "ReplaceResult",
     "RestingOrder",
+    "Seat",
     "SelfTradePrevention",
     "Side",
     "SubmitResult",
@@ -60,6 +67,22 @@ __all__ = [
     "TradingPhase",
     "time_of_day",
 ]
+
+
+class Seat(enum.IntEnum):
+    """The two sides of a duel: the second index of a DuelBatch's arrays."""
+
+    PLAYER = 0
+    AI = 1
+
+
+class MoveKind(enum.IntEnum):
+    """What a seat does with its one move a second."""
+
+    HOLD = 0  # leave the quotes as they are
+    QUOTE = 1  # make these the resting bid and ask, where a quantity of 0 wants none
+    BUY = 2  # take up to bid_quantity shares now, at bid_price or better
+    SELL = 3  # take up to ask_quantity shares now, at ask_price or better
 
 
 _TIME_OF_DAY = re.compile(r"([0-9]{1,2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]{1,9}))?)?")

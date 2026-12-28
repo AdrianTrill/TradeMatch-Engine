@@ -1,0 +1,668 @@
+#include "tradematch/duel.hpp"
+#include "tradematch/duel_batch.hpp"
+#include "tradematch/journal.hpp"
+#include "tradematch/snapshot.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using tradematch::Duel;
+using tradematch::DuelAccount;
+using tradematch::DuelBatch;
+using tradematch::DuelConfig;
+using tradematch::DuelMove;
+using tradematch::DuelObservation;
+using tradematch::OrderId;
+using tradematch::OrderRequest;
+using tradematch::OrderType;
+using tradematch::Price;
+using tradematch::Quantity;
+using tradematch::Seat;
+using tradematch::Side;
+using tradematch::TimeInForce;
+
+class TestFailure : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+void expect(bool condition, const std::string& message) {
+    if (!condition) {
+        throw TestFailure(message);
+    }
+}
+
+template <typename Exception>
+bool throws(const std::function<void()>& action) {
+    try {
+        action();
+    } catch (const Exception&) {
+        return true;
+    }
+    return false;
+}
+
+constexpr tradematch::Timestamp kSecond = 1'000'000'000;
+constexpr std::array kSeats = {Seat::Player, Seat::Ai};
+
+DuelConfig game(std::uint64_t seed, int seconds = 180) {
+    DuelConfig config;
+    config.market.seed = seed;
+    config.duration = seconds * kSecond;
+    return config;
+}
+
+const tradematch::OrderBook& book_of(const Duel& duel) {
+    return duel.market().engine().book(duel.market().symbol(0));
+}
+
+tradematch::OwnerId owner_of(const Duel& duel, Seat seat) {
+    return duel.market().participant_owner() + static_cast<tradematch::OwnerId>(seat);
+}
+
+// The orders a seat has resting at a price.
+std::vector<tradematch::RestingOrderView> orders_of(const Duel& duel, Seat seat, Side side, Price price) {
+    auto orders = book_of(duel).get_orders_at_level(side, price);
+    std::erase_if(orders, [&](const auto& order) { return order.owner != owner_of(duel, seat); });
+    return orders;
+}
+
+DuelMove quotes(Price bid, Price ask, std::int64_t quantity) {
+    return DuelMove{DuelMove::Kind::Quote, bid, quantity, ask, quantity};
+}
+
+// A file in the temporary directory, removed when it goes out of scope.
+class TempFile {
+public:
+    TempFile()
+        : path_(std::filesystem::temp_directory_path() /
+                ("tradematch-duel-test-" + std::to_string(std::random_device{}()) + ".tmj")) {}
+    TempFile(const TempFile&) = delete;
+    TempFile& operator=(const TempFile&) = delete;
+    TempFile(TempFile&&) = delete;
+    TempFile& operator=(TempFile&&) = delete;
+    ~TempFile() {
+        std::error_code ignored;
+        std::filesystem::remove(path_, ignored);
+    }
+
+    const std::filesystem::path& path() const {
+        return path_;
+    }
+
+private:
+    std::filesystem::path path_;
+};
+
+// Both seats playing at random: every kind of move, and orders of every type sent by hand, replaced, and cancelled.
+class RandomPlay {
+public:
+    explicit RandomPlay(std::uint64_t seed) : rng_(seed) {}
+
+    void move(Duel& duel, Seat seat) {
+        const Price around = middle(duel);
+        DuelMove move{static_cast<DuelMove::Kind>(below(4)), 0, 0, 0, 0};
+        move.bid_price = around - below(6) + 2;
+        move.ask_price = around + below(6) - 2;
+        move.bid_quantity = 100 * below(6);
+        move.ask_quantity = 100 * below(6);
+        expect(duel.move(seat, move), "A seat should be able to move once a second.");
+    }
+
+    void send(Duel& duel, Seat seat) {
+        std::vector<OrderId>& sent = sent_.at(static_cast<std::size_t>(seat));
+        const Side side = below(2) == 0 ? Side::Buy : Side::Sell;
+        const Price away = side == Side::Buy ? -1 : 1;
+        const Price around = middle(duel);
+        OrderRequest order{0, side, OrderType::Limit, static_cast<Quantity>(100 * (1 + below(8))), around};
+        switch (below(6)) {
+            case 0:
+                order.type = OrderType::Market;
+                order.price = 0;
+                break;
+            case 1:
+                order.type = OrderType::Stop;
+                order.stop_price = around - away * (3 + below(10));
+                order.price = 0;
+                break;
+            case 2:
+                order.price += away * below(8);
+                order.display_quantity = 100;
+                break;
+            case 3:
+                order.price -= away * 2;
+                order.time_in_force = TimeInForce::ImmediateOrCancel;
+                break;
+            default:
+                order.price += away * below(8);
+                break;
+        }
+        if (!sent.empty() && below(3) == 0) {
+            const OrderId old = sent.at(static_cast<std::size_t>(below(static_cast<std::int64_t>(sent.size()))));
+            if (below(2) == 0) {
+                duel.cancel(seat, old);
+            } else {
+                duel.replace(seat, OrderRequest{old, side, OrderType::Limit, order.quantity, around + away});
+            }
+            return;
+        }
+        const auto result = duel.submit(seat, order);
+        if (result.accepted) {
+            sent.push_back(result.order_id);
+        } else {
+            ++refused_;
+        }
+    }
+
+    int refused() const {
+        return refused_;
+    }
+
+private:
+    std::int64_t below(std::int64_t count) {
+        return static_cast<std::int64_t>(rng_() % static_cast<std::uint64_t>(count));
+    }
+
+    static Price middle(const Duel& duel) {
+        return static_cast<Price>(duel.mark());
+    }
+
+    std::mt19937_64 rng_;
+    std::array<std::vector<OrderId>, 2> sent_;
+    int refused_{0};
+};
+
+void test_both_sides_start_level_and_trade_until_the_bell() {
+    Duel duel(game(5, 20));
+    expect(duel.open() && !duel.finished() && duel.time_left() == 20 * kSecond, "A duel starts with its time ahead.");
+    for (const Seat seat : kSeats) {
+        expect(duel.account(seat) == DuelAccount{10'000'000, 0, 0, 0, 0, 0} && duel.value(seat) == 10'000'000.0,
+               "Both sides should start with $100,000 and no shares.");
+    }
+    const DuelObservation start = duel.observe(Seat::Ai);
+    expect(start.seconds_left == 20 && start.bid_quantities[4] > 0 && start.ask_quantities[4] > 0 &&
+               start.mids[9] > 0.0 &&
+               std::ranges::count_if(start.bought, [](std::int64_t shares) { return shares > 0; }) >= 8,
+           "At the start there should be a book to read, and a past.");
+
+    // One side goes long, and both leave orders behind.
+    duel.move(Seat::Ai, DuelMove{DuelMove::Kind::Buy, start.ask_prices[3], 400, 0, 0});
+    expect(duel.account(Seat::Ai).position == 400, "Taking through the best offers should fill.");
+    duel.run_second();
+    const auto left =
+        duel.submit(Seat::Player, OrderRequest{0, Side::Sell, OrderType::Limit, 300, start.ask_prices[9] + 50});
+    duel.move(Seat::Ai, quotes(start.bid_prices[9] - 50, start.ask_prices[9] + 50, 200));
+    expect(left.rested && duel.account(Seat::Ai).bid_quantity == 200, "Orders far from the market should rest.");
+    while (duel.open()) {
+        duel.step();
+    }
+
+    expect(duel.time_left() == 0 && !duel.finished(), "The bell should ring when the time is up.");
+    expect(!book_of(duel).has_order(left.order_id) && duel.account(Seat::Ai).bid_quantity == 0,
+           "At the bell, both sides' orders should be cancelled.");
+    expect(!duel.submit(Seat::Player, OrderRequest{0, Side::Buy, OrderType::Market, 100, 0}).accepted &&
+               !duel.move(Seat::Ai, quotes(9'000, 11'000, 100)),
+           "After the bell, neither side should trade.");
+
+    duel.run_second();
+    const auto close = static_cast<double>(duel.market().previous_close(0).value_or(0));
+    expect(duel.finished() && close > 0.0 && duel.market().stats().auctions == 2U && duel.mark() == close,
+           "The closing auction should set the price that counts.");
+    const DuelAccount ai = duel.account(Seat::Ai);
+    expect(ai.position == 400 && duel.value(Seat::Ai) == static_cast<double>(ai.cash) + 400.0 * close &&
+               duel.value(Seat::Player) == 10'000'000.0,
+           "Both sides should be valued at the closing price.");
+    const auto hash = tradematch::state_hash(duel.market().engine());
+    duel.step();
+    expect(tradematch::state_hash(duel.market().engine()) == hash, "A finished duel should stand still.");
+}
+
+void test_history_keeps_the_last_seconds() {
+    const auto trade = [](Side aggressor, Quantity quantity, bool auction = false) {
+        tradematch::Trade made;
+        made.quantity = quantity;
+        made.aggressor_side = aggressor;
+        made.auction = auction;
+        return made;
+    };
+    tradematch::MarketHistory history;
+    const std::array opening{trade(Side::Buy, 9'000, true)};
+    history.add_trades(opening);
+    history.end_second({9'999, 100, 10'002, 100});
+    const std::array busy{trade(Side::Buy, 300), trade(Side::Sell, 200), trade(Side::Buy, 100)};
+    history.add_trades(busy);
+    history.end_second({10'004, 100, 10'005, 100});
+    history.end_second({10'006, 100, std::nullopt, 0});
+
+    DuelObservation seen;
+    history.write_to(seen);
+    expect(
+        seen.mids[0] == 10'004.5 && seen.mids[1] == 10'004.5 && seen.mids[2] == 10'000.5 && seen.mids[29] == 10'000.5,
+        "Middle prices run newest first, stay put when a side is empty, and repeat the first before the market "
+        "opened.");
+    expect(seen.bought[0] == 0 && seen.bought[1] == 400 && seen.sold[1] == 200 && seen.bought[2] == 0,
+           "Each second counts what its aggressive orders took, and an auction has none.");
+    for (int second = 0; second < 40; ++second) {
+        const std::array sale{trade(Side::Sell, static_cast<Quantity>(second + 1))};
+        history.add_trades(sale);
+        history.end_second({100 + second, 1, 100 + second, 1});
+    }
+    history.write_to(seen);
+    expect(seen.mids[0] == 139.0 && seen.sold[0] == 40 && seen.mids[29] == 110.0 && seen.sold[29] == 11,
+           "Only the last seconds are kept.");
+}
+
+void test_a_seat_moves_once_a_second() {
+    Duel duel(game(6, 10));
+    const DuelObservation seen = duel.observe(Seat::Ai);
+    expect(duel.move(Seat::Ai, quotes(seen.bid_prices[2], seen.ask_prices[2], 100)), "The first move should count.");
+    for (int step = 0; step < 99; ++step) {
+        expect(!duel.move(Seat::Ai, DuelMove{DuelMove::Kind::Buy, 20'000, 500, 0, 0}),
+               "A second one should be refused.");
+        duel.step();
+    }
+    expect(std::abs(duel.account(Seat::Ai).position) <= 100,
+           "Only the quotes of 100 shares should have traded, not a refused move for 500.");
+    expect(duel.move(Seat::Player, DuelMove{}), "Each side has moves of its own.");
+    duel.step();
+    expect(duel.move(Seat::Ai, DuelMove{}), "A second later, the next move should count.");
+}
+
+void test_quotes_rest_where_they_are_asked_to() {
+    Duel duel(game(8, 60));
+    DuelObservation seen = duel.observe(Seat::Ai);
+    const Price bid = seen.bid_prices[0] - 60;
+    const Price ask = seen.ask_prices[0] + 60;
+    const auto next_move = [&duel](const DuelMove& move) {
+        duel.run_second();
+        expect(duel.move(Seat::Ai, move), "A move a second should count.");
+        return duel.account(Seat::Ai);
+    };
+    expect(next_move(quotes(bid, ask, 300)) == DuelAccount{10'000'000, 0, bid, 300, ask, 300},
+           "Both quotes should rest.");
+    const auto first = orders_of(duel, Seat::Ai, Side::Buy, bid);
+    expect(first.size() == 1U, "A seat should have one bid.");
+
+    // The same quote keeps its place in the queue, and a smaller one shrinks there; a larger one doesn't grow.
+    for (const auto& [asked, left] : {std::pair{300, 300U}, std::pair{200, 200U}, std::pair{500, 200U}}) {
+        next_move(quotes(bid, ask, asked));
+        const auto now = orders_of(duel, Seat::Ai, Side::Buy, bid);
+        expect(now.size() == 1U && now[0].order_id == first[0].order_id && now[0].sequence == first[0].sequence &&
+                   now[0].remaining_quantity == left,
+               "A quote at its old price should stay where it is.");
+    }
+
+    // Quotes that would take are brought back to rest beside the other side's best, and don't trade.
+    seen = duel.observe(Seat::Ai);
+    DuelAccount account = next_move(quotes(ask, ask + 1, 100));
+    seen = duel.observe(Seat::Ai);
+    expect(account.position == 0 && account.bid_price == seen.ask_prices[0] - 1 && account.ask_price == ask + 1,
+           "A bid at the offers should rest a tick below them.");
+    account = next_move(quotes(bid - 5, bid - 5, 100));
+    seen = duel.observe(Seat::Ai);
+    expect(account.bid_price == bid - 5 && account.ask_price == seen.bid_prices[0] + 1,
+           "An offer at the bids should rest a tick above them.");
+
+    // A quantity of 0 wants no quote, and the limit cuts what a quote asks for.
+    account = next_move(DuelMove{DuelMove::Kind::Quote, bid - 5, 100, 0, 0});
+    expect(account.bid_quantity == 100 && account.ask_quantity == 0, "Only the bid should be left.");
+    account = next_move(quotes(bid - 9, ask + 9, 5'000));
+    expect(account.bid_quantity == 1'000 - account.position && account.ask_quantity == 1'000 + account.position,
+           "Quotes should be cut to what the limit allows.");
+    expect(next_move(DuelMove{DuelMove::Kind::Quote, 0, 0, 0, 0}).bid_quantity == 0, "Both quotes should be gone.");
+}
+
+void test_seats_reach_only_their_own_orders() {
+    Duel duel(game(9, 10));
+    const DuelObservation seen = duel.observe(Seat::Ai);
+    const Price price = seen.bid_prices[9] - 40;
+    duel.move(Seat::Ai, DuelMove{DuelMove::Kind::Quote, price, 100, 0, 0});
+    const OrderId ai_order = orders_of(duel, Seat::Ai, Side::Buy, price).at(0).order_id;
+    const OrderId agent_order = book_of(duel).snapshot().asks.front().order_ids.front();
+    for (const OrderId order : {ai_order, agent_order}) {
+        expect(!duel.cancel(Seat::Player, order).cancelled &&
+                   !duel.replace(Seat::Player, OrderRequest{order, Side::Buy, OrderType::Limit, 100, price - 1})
+                        .replaced &&
+                   book_of(duel).has_order(order),
+               "A side shouldn't reach anyone else's orders.");
+    }
+    expect(duel.cancel(Seat::Ai, ai_order).cancelled && duel.account(Seat::Ai).bid_quantity == 0,
+           "A side should be able to cancel its own.");
+}
+
+void test_open_orders_count_toward_the_limit() {
+    Duel duel(game(10, 10));
+    const Price price = duel.observe(Seat::Player).bid_prices[9] - 50;
+    const auto bid = [price](std::int64_t quantity, OrderId order_id = 0) {
+        return OrderRequest{order_id, Side::Buy, OrderType::Limit, static_cast<Quantity>(quantity), price};
+    };
+    const auto first = duel.submit(Seat::Player, bid(600));
+    expect(first.rested && !duel.submit(Seat::Player, bid(500)).accepted,
+           "Two bids that could fill past it shouldn't fit.");
+    OrderRequest stop{0, Side::Buy, OrderType::Stop, 400, 0};
+    stop.stop_price = price + 500;
+    expect(duel.submit(Seat::Player, stop).pending_trigger && !duel.submit(Seat::Player, bid(100)).accepted,
+           "A stop that is waiting should count too.");
+    expect(!duel.replace(Seat::Player, bid(700, first.order_id)).replaced &&
+               duel.replace(Seat::Player, bid(500, first.order_id)).replaced &&
+               duel.submit(Seat::Player, bid(100)).rested,
+           "An order should be replaced within the limit, and never past it.");
+    const auto offer = OrderRequest{0, Side::Sell, OrderType::Limit, 1'000, price + 600};
+    expect(duel.submit(Seat::Player, offer).rested && duel.submit(Seat::Ai, bid(1'000)).rested,
+           "Each side of the market, and each seat, should have room of its own.");
+}
+
+void test_nothing_takes_a_seat_past_its_limit() {
+    std::int64_t furthest = 0;
+    int refused = 0;
+    for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+        Duel duel(game(seed, 60));
+        RandomPlay play(seed);
+        while (duel.open()) {
+            if (duel.time_left() % kSecond == 0) {
+                play.move(duel, Seat::Player);
+                play.move(duel, Seat::Ai);
+            } else if (duel.time_left() % (kSecond / 5) == 0) {
+                play.send(duel, Seat::Player);
+                play.send(duel, Seat::Ai);
+            }
+            duel.step();
+            for (const Seat seat : kSeats) {
+                const std::int64_t position = std::abs(duel.account(seat).position);
+                expect(position <= 1'000, "A position reached " + std::to_string(position) + " shares.");
+                furthest = std::max(furthest, position);
+            }
+        }
+        refused += play.refused();
+    }
+    expect(furthest == 1'000 && refused > 20, "The play should press against the limit, or it proves nothing.");
+}
+
+// What both seats saw at one moment, and how much had been journaled by then.
+struct Look {
+    std::uint64_t sequence{};
+    std::array<DuelObservation, 2> seen;
+};
+
+// The fairness check. The journal of a game holds every command the exchange received and nothing else, so an engine
+// that replays it has no fair value to leak. What the seats saw must come out of that engine's public feed, and their
+// accounts out of its trades, exactly as they were.
+void test_observations_come_from_public_data_alone() {
+    const TempFile file;
+    std::vector<Look> looks;
+    std::array<DuelAccount, 2> final_accounts;
+    tradematch::OwnerId first_owner = 0;
+    {
+        tradematch::JournalWriter journal(file.path());
+        Duel duel(game(12, 90), &journal);
+        RandomPlay play(12);
+        first_owner = owner_of(duel, Seat::Player);
+        while (duel.open()) {
+            if (duel.time_left() % kSecond == 0) {
+                looks.push_back(Look{journal.last_sequence(), {duel.observe(Seat::Player), duel.observe(Seat::Ai)}});
+                play.move(duel, Seat::Player);
+                play.move(duel, Seat::Ai);
+            } else if (duel.time_left() % (kSecond / 4) == 0) {
+                play.send(duel, Seat::Player);
+            }
+            duel.step();
+        }
+        final_accounts = {duel.account(Seat::Player), duel.account(Seat::Ai)};
+        journal.close();
+    }
+    expect(looks.size() == 90U && final_accounts[0].cash != 10'000'000 && final_accounts[1].cash != 10'000'000,
+           "Both sides should have traded for 90 seconds.");
+
+    tradematch::MatchingEngine engine;
+    tradematch::MarketDataFeed feed;
+    engine.set_listener(&feed);
+    tradematch::MarketHistory history;
+    std::array<DuelAccount, 2> accounts;
+    std::array<std::array<OrderId, 2>, 2> last_quotes{};  // the newest post-only orders, which only moves send
+    std::map<OrderId, std::size_t> seats;                 // whose each outside order is
+    for (DuelAccount& account : accounts) {
+        account.cash = 10'000'000;
+    }
+    const auto account_of = [&](std::size_t seat) {
+        DuelAccount account = accounts.at(seat);
+        if (const auto bid = engine.book(0).get_order(last_quotes.at(seat)[0])) {
+            account.bid_price = bid->price;
+            account.bid_quantity = bid->remaining_quantity;
+        }
+        if (const auto ask = engine.book(0).get_order(last_quotes.at(seat)[1])) {
+            account.ask_price = ask->price;
+            account.ask_quantity = ask->remaining_quantity;
+        }
+        return account;
+    };
+
+    std::size_t compared = 0;
+    int auctions = 0;
+    tradematch::Timestamp second = 4 * kSecond;  // the next one to end
+    tradematch::JournalReader reader(file.path());
+    tradematch::Command command;
+    while (reader.next(command)) {
+        // Before the game nobody but the agents trades, so a second ends with the last thing they did in it. From then
+        // on, the seats act right after it does.
+        while (auctions == 2 && second < 14 * kSecond && command.timestamp > second) {
+            history.end_second(feed.top_of_book(0));
+            second += kSecond;
+        }
+        if (command.type == tradematch::CommandType::Submit && command.order.owner >= first_owner) {
+            const std::size_t seat = command.order.owner - first_owner;
+            seats[command.order.order_id] = seat;
+            if (command.order.post_only) {
+                last_quotes.at(seat).at(static_cast<std::size_t>(command.order.side)) = command.order.order_id;
+            }
+        }
+        if (command.type == tradematch::CommandType::BeginAuction || command.type == tradematch::CommandType::Uncross) {
+            ++auctions;
+        }
+        feed.set_time(command.timestamp);
+        const auto trades = tradematch::apply(engine, command);
+        history.add_trades(trades);
+        for (const tradematch::Trade& trade : trades) {
+            if (const auto buyer = seats.find(trade.buy_order_id); buyer != seats.end()) {
+                accounts.at(buyer->second).position += trade.quantity;
+                accounts.at(buyer->second).cash -= trade.price * trade.quantity;
+            }
+            if (const auto seller = seats.find(trade.sell_order_id); seller != seats.end()) {
+                accounts.at(seller->second).position -= trade.quantity;
+                accounts.at(seller->second).cash += trade.price * trade.quantity;
+            }
+        }
+        if (compared < looks.size() && reader.sequence() == looks[compared].sequence) {
+            history.end_second(feed.top_of_book(0));
+            for (std::size_t seat = 0; seat < 2; ++seat) {
+                const DuelObservation rebuilt = tradematch::make_observation(feed.depth(0),
+                                                                             history,
+                                                                             account_of(seat),
+                                                                             90 - static_cast<std::int64_t>(compared));
+                expect(rebuilt == looks[compared].seen.at(seat),
+                       "Second " + std::to_string(compared) + " should look the same from public data alone.");
+            }
+            ++compared;
+        }
+    }
+    expect(compared == looks.size(), "Every observation should be compared.");
+    for (std::size_t seat = 0; seat < 2; ++seat) {
+        expect(accounts.at(seat).cash == final_accounts.at(seat).cash &&
+                   accounts.at(seat).position == final_accounts.at(seat).position,
+               "Each side's cash and shares should be what its trades add up to.");
+    }
+}
+
+void test_a_game_replays_on_every_platform() {
+    const auto play = [] {
+        Duel duel(game(42, 60));
+        RandomPlay random(42);
+        while (duel.open()) {
+            if (duel.time_left() % kSecond == 0) {
+                random.move(duel, Seat::Player);
+                random.move(duel, Seat::Ai);
+            }
+            duel.step();
+        }
+        duel.run_second();
+        return std::array{static_cast<std::uint64_t>(duel.value(Seat::Player)),
+                          static_cast<std::uint64_t>(duel.value(Seat::Ai)),
+                          tradematch::state_hash(duel.market().engine())};
+    };
+    const auto result = play();
+    expect(result == play(), "The same moves should play the same game.");
+    // The score check replays a visitor's game on another machine, so every platform in CI must reproduce this one.
+    expect(result == std::array<std::uint64_t, 3>{9'995'100U, 9'963'900U, 0x31D1AACCCEBEE983U},
+           "The game should end as it does everywhere, but ended with " + std::to_string(result[0]) + ", " +
+               std::to_string(result[1]) + ", and the state " + std::to_string(result[2]) + ".");
+}
+
+// A simple way to play from an observation: quote beside the best prices, and trade out of large positions.
+DuelMove simple_move(const DuelObservation& seen) {
+    if (std::abs(seen.account.position) > 600) {
+        return DuelMove{seen.account.position > 0 ? DuelMove::Kind::Sell : DuelMove::Kind::Buy,
+                        seen.ask_prices[1],
+                        300,
+                        seen.bid_prices[1],
+                        300};
+    }
+    return quotes(seen.bid_prices[0], seen.ask_prices[0], 200);
+}
+
+void test_a_batch_plays_its_games_as_they_play_alone() {
+    constexpr std::size_t kGames = 12;
+    std::vector<std::uint64_t> seeds(kGames);
+    std::iota(seeds.begin(), seeds.end(), std::uint64_t{100});
+    std::vector<std::vector<DuelBatch::Observations>> seen_alone;
+    std::vector<DuelBatch::Values> values;
+    std::vector<std::uint64_t> hashes;
+    for (const std::uint64_t seed : seeds) {
+        Duel duel(game(seed, 30));
+        auto& seen = seen_alone.emplace_back();
+        for (;;) {
+            seen.push_back({duel.observe(Seat::Player), duel.observe(Seat::Ai)});
+            if (duel.finished()) {
+                break;
+            }
+            duel.move(Seat::Player, simple_move(seen.back()[0]));
+            duel.move(Seat::Ai, simple_move(seen.back()[1]));
+            duel.run_second();
+        }
+        values.push_back({duel.value(Seat::Player), duel.value(Seat::Ai)});
+        hashes.push_back(tradematch::state_hash(duel.market().engine()));
+    }
+
+    for (const std::size_t threads : {1U, 3U, 8U}) {
+        DuelBatch batch(kGames, game(0, 30), threads);
+        expect(batch.threads() == threads && batch.finished(), "A batch should wait for its first reset.");
+        for (int round = 0; round < 2; ++round) {  // a second round, on the same batch, plays the same games again
+            batch.reset(seeds);
+            std::size_t second = 0;
+            for (;; ++second) {
+                for (std::size_t index = 0; index < kGames; ++index) {
+                    expect(batch.observations()[index] == seen_alone[index].at(second),
+                           "A game should look the same in a batch as alone.");
+                    batch.moves()[index] = {simple_move(batch.observations()[index][0]),
+                                            simple_move(batch.observations()[index][1])};
+                }
+                if (batch.finished()) {
+                    break;
+                }
+                batch.step();
+            }
+            expect(second == 30U, "A batch should take a step a second.");
+            for (std::size_t index = 0; index < kGames; ++index) {
+                expect(batch.values()[index] == values[index] &&
+                           tradematch::state_hash(batch.game(index).market().engine()) == hashes[index],
+                       "A game should end the same in a batch as alone.");
+            }
+        }
+    }
+}
+
+void test_a_batch_refuses_what_it_cannot_play() {
+    DuelBatch batch(3, game(0, 5), 2);
+    const std::vector<std::uint64_t> two{1, 2};
+    const std::vector<std::uint64_t> three{1, 2, 3};
+    expect(throws<std::logic_error>([&] { batch.step(); }), "A batch shouldn't step before it is reset.");
+    expect(throws<std::invalid_argument>([&] { batch.reset(two); }), "Every game needs a seed.");
+    batch.reset(three);
+    while (!batch.finished()) {
+        batch.step();
+    }
+    expect(throws<std::logic_error>([&] { batch.step(); }), "A finished batch shouldn't step.");
+    expect(throws<std::invalid_argument>([] { const DuelBatch none(0, game(0)); }), "A batch needs a game.");
+
+    DuelConfig odd = game(0);
+    odd.warmup = kSecond / 2;
+    DuelBatch broken(3, odd, 2);
+    expect(throws<std::invalid_argument>([&] { broken.reset(three); }),
+           "What goes wrong on a thread of the pool should reach the caller.");
+}
+
+struct TestCase {
+    const char* name;
+    std::function<void()> run;
+};
+
+int run_all_tests() {
+    const std::vector<TestCase> tests = {
+        {"both_sides_start_level_and_trade_until_the_bell", test_both_sides_start_level_and_trade_until_the_bell},
+        {"history_keeps_the_last_seconds", test_history_keeps_the_last_seconds},
+        {"a_seat_moves_once_a_second", test_a_seat_moves_once_a_second},
+        {"quotes_rest_where_they_are_asked_to", test_quotes_rest_where_they_are_asked_to},
+        {"seats_reach_only_their_own_orders", test_seats_reach_only_their_own_orders},
+        {"open_orders_count_toward_the_limit", test_open_orders_count_toward_the_limit},
+        {"nothing_takes_a_seat_past_its_limit", test_nothing_takes_a_seat_past_its_limit},
+        {"observations_come_from_public_data_alone", test_observations_come_from_public_data_alone},
+        {"a_game_replays_on_every_platform", test_a_game_replays_on_every_platform},
+        {"a_batch_plays_its_games_as_they_play_alone", test_a_batch_plays_its_games_as_they_play_alone},
+        {"a_batch_refuses_what_it_cannot_play", test_a_batch_refuses_what_it_cannot_play},
+    };
+
+    std::size_t failures = 0;
+    for (const auto& test : tests) {
+        try {
+            test.run();
+            std::cout << "[PASS] " << test.name << '\n';
+        } catch (const std::exception& error) {
+            ++failures;
+            std::cout << "[FAIL] " << test.name << ": " << error.what() << '\n';
+        }
+    }
+
+    if (failures == 0U) {
+        std::cout << "All duel tests passed (" << tests.size() << ").\n";
+        return 0;
+    }
+    std::cout << failures << " test(s) failed.\n";
+    return 1;
+}
+
+}  // namespace
+
+int main() {
+    try {
+        return run_all_tests();
+    } catch (const std::exception& error) {
+        std::cerr << "fatal: " << error.what() << '\n';
+        return 1;
+    }
+}

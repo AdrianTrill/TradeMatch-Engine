@@ -1,6 +1,8 @@
-// Python bindings: the order book, the market simulator with complete trade and quote records, and ITCH replay.
+// Python bindings: the order book, the market simulator with complete trade and quote records, duels, and ITCH replay.
 // Results are copied into owning objects, since the engine's results only view buffers that its next request reuses.
 #include "tradematch/detail/file_io.hpp"
+#include "tradematch/duel.hpp"
+#include "tradematch/duel_batch.hpp"
 #include "tradematch/itch.hpp"
 #include "tradematch/itch_feed.hpp"
 #include "tradematch/market_data.hpp"
@@ -10,9 +12,11 @@
 #include "tradematch/snapshot.hpp"
 #include "tradematch/types.hpp"
 
+#include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -73,6 +77,14 @@ struct CancelOutcome {
     tme::Quantity cancelled_quantity{};
     std::string message;
 };
+
+CancelOutcome own(const tme::CancelResult& result) {
+    return CancelOutcome{result.order_id,
+                         result.cancelled,
+                         result.reject_reason,
+                         result.cancelled_quantity,
+                         std::string{result.message}};
+}
 
 struct ReplaceOutcome {
     tme::OrderId order_id{};
@@ -298,6 +310,12 @@ public:
         return simulator_;
     }
 
+    // For orders from outside the simulation, which trade at the current time.
+    tme::MarketSimulator& market() {
+        check_idle();
+        return simulator_;
+    }
+
     std::size_t index_of(const std::string& symbol) const {
         const tme::MarketSimulator& market = simulator();
         for (std::size_t index = 0; index < market.symbol_count(); ++index) {
@@ -356,6 +374,7 @@ std::unique_ptr<Simulation> make_simulation(std::uint64_t seed,
                                             std::size_t execution_traders,
                                             double volatility,
                                             double news_probability,
+                                            tme::RandomStreams random_streams,
                                             bool record_quotes) {
     const auto nanoseconds = [](double seconds) {
         const tme::Timestamp span = nanoseconds_of(seconds);
@@ -382,8 +401,94 @@ std::unique_ptr<Simulation> make_simulation(std::uint64_t seed,
     config.execution_traders = execution_traders;
     config.volatility = volatility;
     config.news_probability = news_probability;
+    config.random_streams = random_streams;
     config.measure_latency = false;
     return std::make_unique<Simulation>(config, record_quotes);
+}
+
+// Many duels for a program to play. Its arrays are views of the batch's own memory, so that a step copies nothing.
+class Duels {
+public:
+    Duels(std::size_t games, const tme::DuelConfig& config, std::size_t threads) : batch_(games, config, threads) {}
+
+    void reset(const std::vector<std::uint64_t>& seeds) {
+        busy_.run_released([&] { batch_.reset(seeds); });
+    }
+
+    void step() {
+        busy_.run_released([&] { batch_.step(); });
+    }
+
+    tme::DuelBatch& batch() {
+        busy_.check_idle();
+        return batch_;
+    }
+
+private:
+    BusyFlag busy_;
+    tme::DuelBatch batch_;
+};
+
+// Describes the duels' structures to NumPy. Doing it here rather than on import leaves NumPy optional for the rest of
+// the package.
+void describe_duels_to_numpy() {
+    static const bool described = [] {
+        PYBIND11_NUMPY_DTYPE(tme::DuelMove, kind, bid_price, bid_quantity, ask_price, ask_quantity);
+        PYBIND11_NUMPY_DTYPE(tme::DuelAccount, cash, position, bid_price, bid_quantity, ask_price, ask_quantity);
+        PYBIND11_NUMPY_DTYPE(tme::DuelObservation,
+                             seconds_left,
+                             bid_prices,
+                             bid_quantities,
+                             ask_prices,
+                             ask_quantities,
+                             mids,
+                             bought,
+                             sold,
+                             account);
+        return true;
+    }();
+    static_cast<void>(described);
+}
+
+// One of a batch's arrays, by game and seat, as a view that keeps the batch alive.
+template <typename Element>
+py::array view_of(const py::object& batch, const std::array<Element, tme::kSeatCount>* rows, bool writable) {
+    const std::size_t games = batch.cast<Duels&>().batch().games();
+    py::array_t<Element> view({games, tme::kSeatCount}, rows->data(), batch);
+    if (!writable) {
+        view.attr("flags").attr("writeable") = false;
+    }
+    return std::move(view);
+}
+
+std::unique_ptr<Duels> make_duels(std::size_t games,
+                                  std::size_t threads,
+                                  std::int64_t seconds,
+                                  std::int64_t warmup_seconds,
+                                  std::int64_t cash,
+                                  std::int64_t position_limit,
+                                  std::size_t market_makers,
+                                  std::size_t noise_traders,
+                                  std::size_t momentum_traders,
+                                  std::size_t execution_traders,
+                                  double volatility,
+                                  double news_probability) {
+    if (seconds < 1 || warmup_seconds < 1 || seconds > 86'400 || warmup_seconds > 86'400) {
+        throw py::value_error("a duel and its warm-up last from a second to a day");
+    }
+    describe_duels_to_numpy();
+    tme::DuelConfig config;
+    config.duration = seconds * 1'000'000'000;
+    config.warmup = warmup_seconds * 1'000'000'000;
+    config.cash = cash;
+    config.position_limit = position_limit;
+    config.market.market_makers = market_makers;
+    config.market.noise_traders = noise_traders;
+    config.market.momentum_traders = momentum_traders;
+    config.market.execution_traders = execution_traders;
+    config.market.volatility = volatility;
+    config.market.news_probability = news_probability;
+    return std::make_unique<Duels>(games, config, threads);
 }
 
 // A trade printed by an ITCH feed: time, symbol, price, shares, and the aggressor: 'B' or 'S', 'X' for a cross, or '?'
@@ -578,6 +683,12 @@ PYBIND11_MODULE(_tradematch, module) {
     py::enum_<tme::TradingPhase>(module, "TradingPhase")
         .value("CONTINUOUS", tme::TradingPhase::Continuous)
         .value("AUCTION", tme::TradingPhase::Auction);
+    py::enum_<tme::RandomStreams>(module, "RandomStreams", "Where a simulated market's random numbers come from.")
+        .value("SHARED", tme::RandomStreams::Shared, "One generator, so an outside order changes every draw after it.")
+        .value(
+            "SEPARATE",
+            tme::RandomStreams::Separate,
+            "A stream each for the fair value and every agent, so everyone who trades a seed meets the same market.");
     {
         py::enum_<tme::RejectReason> reasons(module, "RejectReason");
         for (auto reason = static_cast<std::uint8_t>(tme::RejectReason::None);
@@ -772,14 +883,7 @@ PYBIND11_MODULE(_tradematch, module) {
             "Submits an order. Prices are integer ticks.")
         .def(
             "cancel",
-            [](tme::OrderBook& book, tme::OrderId order_id) {
-                const tme::CancelResult result = book.cancel(order_id);
-                return CancelOutcome{result.order_id,
-                                     result.cancelled,
-                                     result.reject_reason,
-                                     result.cancelled_quantity,
-                                     std::string{result.message}};
-            },
+            [](tme::OrderBook& book, tme::OrderId order_id) { return own(book.cancel(order_id)); },
             py::arg("order_id"))
         .def(
             "replace",
@@ -866,6 +970,7 @@ PYBIND11_MODULE(_tradematch, module) {
              py::arg("execution_traders") = 2,
              py::arg("volatility") = 0.35,
              py::arg("news_probability") = 4e-4,
+             py::arg("random_streams") = tme::RandomStreams::Shared,
              py::arg("record_quotes") = true)
         .def(
             "step",
@@ -884,6 +989,104 @@ PYBIND11_MODULE(_tradematch, module) {
             "run_day",
             [](Simulation& simulation) { simulation.run_released([&] { simulation.run_day(); }); },
             "Runs to the end of the trading day, past the closing auction and the expiry of day orders.")
+        .def(
+            "submit",
+            [](Simulation& simulation,
+               const std::string& symbol,
+               tme::Side side,
+               tme::Quantity quantity,
+               tme::Price price,
+               tme::OrderType type,
+               tme::TimeInForce time_in_force,
+               bool post_only,
+               tme::Price stop_price,
+               tme::Quantity display_quantity,
+               tme::OwnerId owner,
+               tme::SelfTradePrevention self_trade_prevention) {
+                const std::size_t index = simulation.index_of(symbol);
+                return own(simulation.market().submit(index,
+                                                      make_request(0,
+                                                                   side,
+                                                                   quantity,
+                                                                   price,
+                                                                   type,
+                                                                   time_in_force,
+                                                                   post_only,
+                                                                   stop_price,
+                                                                   display_quantity,
+                                                                   owner,
+                                                                   self_trade_prevention)));
+            },
+            py::arg("symbol"),
+            py::arg("side"),
+            py::arg("quantity"),
+            py::arg("price") = 0,
+            py::kw_only(),
+            py::arg("type") = tme::OrderType::Limit,
+            py::arg("time_in_force") = tme::TimeInForce::GoodTillCancel,
+            py::arg("post_only") = false,
+            py::arg("stop_price") = 0,
+            py::arg("display_quantity") = 0,
+            py::arg("owner") = 0,
+            py::arg("self_trade_prevention") = tme::SelfTradePrevention::None,
+            "Sends an order of your own into the market at the current time. It meets the agents' orders like any "
+            "other. The simulator picks its ID, which the result and the trades name.")
+        .def(
+            "cancel",
+            [](Simulation& simulation, const std::string& symbol, tme::OrderId order_id) {
+                const std::size_t index = simulation.index_of(symbol);
+                return own(simulation.market().cancel(index, order_id));
+            },
+            py::arg("symbol"),
+            py::arg("order_id"),
+            "Cancels one of your orders. The agents' orders are out of reach.")
+        .def(
+            "replace",
+            [](Simulation& simulation,
+               const std::string& symbol,
+               tme::OrderId order_id,
+               tme::Side side,
+               tme::Quantity quantity,
+               tme::Price price,
+               tme::TimeInForce time_in_force,
+               bool post_only,
+               tme::Quantity display_quantity,
+               tme::OwnerId owner,
+               tme::SelfTradePrevention self_trade_prevention) {
+                const std::size_t index = simulation.index_of(symbol);
+                return own(simulation.market().replace(index,
+                                                       make_request(order_id,
+                                                                    side,
+                                                                    quantity,
+                                                                    price,
+                                                                    tme::OrderType::Limit,
+                                                                    time_in_force,
+                                                                    post_only,
+                                                                    0,
+                                                                    display_quantity,
+                                                                    owner,
+                                                                    self_trade_prevention)));
+            },
+            py::arg("symbol"),
+            py::arg("order_id"),
+            py::arg("side"),
+            py::arg("quantity"),
+            py::arg("price"),
+            py::kw_only(),
+            py::arg("time_in_force") = tme::TimeInForce::GoodTillCancel,
+            py::arg("post_only") = false,
+            py::arg("display_quantity") = 0,
+            py::arg("owner") = 0,
+            py::arg("self_trade_prevention") = tme::SelfTradePrevention::None,
+            "Replaces one of your resting orders. A smaller quantity at the same price keeps its place in the queue.")
+        .def(
+            "get_order",
+            [](const Simulation& simulation, const std::string& symbol, tme::OrderId order_id) {
+                return simulation.simulator().engine().book(simulation.id_of(symbol)).get_order(order_id);
+            },
+            py::arg("symbol"),
+            py::arg("order_id"),
+            "A resting order as the book holds it, or None once it has filled, been cancelled, or expired.")
         .def("take_trades",
              &Simulation::take_trades,
              "The trades since the last call, as (time, symbol, price, quantity, aggressor, buy order ID, sell order "
@@ -929,6 +1132,10 @@ PYBIND11_MODULE(_tradematch, module) {
             py::arg("symbol"))
         .def("state_hash",
              [](const Simulation& simulation) { return tme::state_hash(simulation.simulator().engine()); })
+        .def_property_readonly(
+            "participant_owner",
+            [](const Simulation& simulation) { return simulation.simulator().participant_owner(); },
+            "The first owner ID no agent uses, for orders of your own with self-trade prevention.")
         .def_property_readonly("now", [](const Simulation& simulation) { return simulation.simulator().now(); })
         .def_property_readonly("day", [](const Simulation& simulation) { return simulation.simulator().day(); })
         .def_property_readonly(
@@ -955,6 +1162,54 @@ PYBIND11_MODULE(_tradematch, module) {
             result["self_trade_cancels"] = stats.self_trade_cancels;
             return result;
         });
+
+    py::class_<Duels>(module,
+                      "DuelBatch",
+                      "Many duels played side by side, a second at a time, on every core: two seats trade each game's "
+                      "market, starting with the same cash and position limit, until the closing auction values what "
+                      "they hold. The arrays are indexed by game, then by seat, and are views of the batch's own "
+                      "memory: fill in the moves, call step(), and read what happened.")
+        .def(py::init(&make_duels),
+             py::arg("games"),
+             py::kw_only(),
+             py::arg("threads") = 0,
+             py::arg("seconds") = 180,
+             py::arg("warmup_seconds") = 10,
+             py::arg("cash") = 10'000'000,
+             py::arg("position_limit") = 1'000,
+             py::arg("market_makers") = 4,
+             py::arg("noise_traders") = 16,
+             py::arg("momentum_traders") = 3,
+             py::arg("execution_traders") = 2,
+             py::arg("volatility") = 0.35,
+             py::arg("news_probability") = 4e-4)
+        .def("reset",
+             &Duels::reset,
+             py::arg("seeds"),
+             "Starts every game anew, each on the market of its seed, and clears the moves.")
+        .def("step",
+             &Duels::step,
+             "Makes every seat's move, then runs every market for a second. After the last second the games are "
+             "finished, and the values are at the closing price.")
+        .def_property_readonly(
+            "moves",
+            [](const py::object& self) { return view_of(self, self.cast<Duels&>().batch().moves().data(), true); },
+            "The next step's moves, to fill in: a kind (see MoveKind), and prices in ticks and quantities for the bid "
+            "and the ask. They stay as they are until they are changed.")
+        .def_property_readonly(
+            "observations",
+            [](const py::object& self) {
+                return view_of(self, self.cast<Duels&>().batch().observations().data(), false);
+            },
+            "What each seat may base its move on: the best levels of the book, the last seconds' middle prices and "
+            "aggressive volume, newest first, the seat's own account, and the seconds left.")
+        .def_property_readonly(
+            "values",
+            [](const py::object& self) { return view_of(self, self.cast<Duels&>().batch().values().data(), false); },
+            "What each seat's cash and shares are worth, in cents.")
+        .def_property_readonly("finished", [](Duels& duels) { return duels.batch().finished(); })
+        .def_property_readonly("games", [](Duels& duels) { return duels.batch().games(); })
+        .def_property_readonly("threads", [](Duels& duels) { return duels.batch().threads(); });
 
     py::class_<ItchReplay>(module,
                            "ItchReplica",

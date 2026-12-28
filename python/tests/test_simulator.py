@@ -108,6 +108,61 @@ def test_execution_traders_make_order_flow_persistent():
     assert lag_one_autocorrelation(unsliced_signs) < 0.25
 
 
+def test_orders_trade_in_the_simulated_market():
+    simulator = tm.MarketSimulator(seed=9, record_quotes=False)
+    simulator.run(10.0)
+    simulator.take_trades()
+    bid, _, ask, _ = simulator.top_of_book("ACME")
+
+    bought = simulator.submit("ACME", tm.Side.BUY, 500, ask + 5, time_in_force=tm.TimeInForce.IOC)
+    trades = simulator.take_trades()
+    assert bought.accepted and bought.filled_quantity == sum(trade[3] for trade in trades) > 0
+    assert all(time == simulator.now and aggressor == "B" for time, _, _, _, aggressor, _, _ in trades)
+    assert {buy for *_, buy, _ in trades} == {bought.order_id}
+
+    rested = simulator.submit("ACME", tm.Side.BUY, 300, bid - 30, owner=simulator.participant_owner)
+    assert rested.rested and rested.order_id > bought.order_id
+    reduced = simulator.replace(
+        "ACME", rested.order_id, tm.Side.BUY, 200, bid - 30, owner=simulator.participant_owner
+    )
+    assert reduced.replaced and reduced.priority_kept
+    order = simulator.get_order("ACME", rested.order_id)
+    assert (order.remaining_quantity, order.owner) == (200, simulator.participant_owner)
+    assert simulator.cancel("ACME", rested.order_id).cancelled_quantity == 200
+    assert simulator.get_order("ACME", rested.order_id) is None
+
+
+def test_the_agents_orders_and_names_are_out_of_reach():
+    simulator = tm.MarketSimulator(seed=9, record_quotes=False)
+    simulator.run(10.0)
+    bid = simulator.top_of_book("ACME")[0]
+    theirs = next(order_id for order_id in range(1, 10_000) if simulator.get_order("ACME", order_id))
+    assert simulator.cancel("ACME", theirs).reject_reason == tm.RejectReason.UNKNOWN_ORDER
+    assert not simulator.replace("ACME", theirs, tm.Side.BUY, 100, bid - 5).replaced
+    assert simulator.get_order("ACME", theirs)
+    with pytest.raises(ValueError):
+        simulator.submit("ACME", tm.Side.BUY, 100, bid - 5, owner=1)
+    with pytest.raises(KeyError):
+        simulator.submit("NOPE", tm.Side.BUY, 100, bid - 5)
+
+
+def test_separate_streams_keep_the_fair_value_out_of_a_visitors_reach():
+    def fair_values(random_streams, trades):
+        simulator = tm.MarketSimulator(seed=4, random_streams=random_streams, record_quotes=False)
+        path = []
+        for second in range(60):
+            simulator.run(1.0)
+            path.append(simulator.fair_value("ACME"))
+            if trades and second >= 10:
+                side = tm.Side.BUY if second % 2 else tm.Side.SELL
+                simulator.submit("ACME", side, 300, type=tm.OrderType.MARKET)
+        return path
+
+    separate, shared = tm.RandomStreams.SEPARATE, tm.RandomStreams.SHARED
+    assert fair_values(separate, trades=True) == fair_values(separate, trades=False)
+    assert fair_values(shared, trades=True) != fair_values(shared, trades=False)
+
+
 def test_records_are_taken_once():
     simulator = tm.MarketSimulator(seed=1, record_quotes=False)
     simulator.run(10.0)
@@ -161,10 +216,11 @@ def test_a_busy_simulator_refuses_other_threads():
     runner = threading.Thread(target=simulator.run_day)
     runner.start()
     while runner.is_alive():
-        try:
-            simulator.top_of_book("ACME")
-        except RuntimeError as error:
-            errors.append(str(error))
+        for use in (lambda: simulator.top_of_book("ACME"), lambda: simulator.submit("ACME", tm.Side.BUY, 100, 1)):
+            try:
+                use()
+            except RuntimeError as error:
+                errors.append(str(error))
     runner.join()
     assert errors and all("busy" in error for error in errors)
     assert simulator.session == "CLOSED"
