@@ -77,6 +77,10 @@ const expect = (condition, message) => {
   }
 };
 const read = (selector) => page.$eval(selector, (node) => node.textContent);
+// Waits for the page to show something, for as long as a busy machine may take to draw its next frame. If it never does,
+// the check that follows says what it shows instead.
+const shows = (selector, words) => page.waitForFunction((where, what) =>
+  document.querySelector(where)?.textContent.trim() === what, { timeout: 5_000 }, selector, words).catch(() => {});
 
 async function check(name, run) {
   try {
@@ -150,6 +154,18 @@ await check('the chart zooms, scrolls back, returns to live, and changes timefra
   const timeframe = await read('[data-field="timeframe"]');
   expect(timeframe === '15s', `the legend shows ${timeframe}`);
   await page.click('#timeframes button:nth-child(1)');
+  // Its buttons and the keyboard do what the wheel and dragging do.
+  await page.click('#chart-tools [data-move="in"]');
+  await sleep(50);
+  await page.click('#chart-tools [data-move="in"]');
+  await sleep(50);
+  await page.click('#chart-tools [data-move="back"]');
+  await sleep(100);
+  expect(await page.$eval('#live', (button) => !button.hidden), 'the look back button should scroll the chart back');
+  await page.focus('#candles');
+  await page.keyboard.press('End');
+  await sleep(100);
+  expect(await page.$eval('#live', (button) => button.hidden), 'End should take the chart back to live');
 });
 
 await check('the order book groups prices and reads out a sweep', async () => {
@@ -204,6 +220,64 @@ await check('a visitor trades against the agents', async () => {
   }
 });
 
+await check('a position closes with a press while the market runs', async () => {
+  // The figures in its row change many times a second, and a press on its button lasts longer than that.
+  await page.click('.tab[data-tab="positions"]');
+  await page.waitForSelector('[data-action="flatten"]');
+  const box = await (await page.$('[data-action="flatten"]')).boundingBox();
+  const panel = await (await page.$('.orders-panel')).boundingBox();
+  expect(box.x + box.width <= panel.x + panel.width, 'the Close button should show inside its panel');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await sleep(100);
+  await page.mouse.up();
+  await shows('[data-count="positions"]', '0');
+  expect((await read('[data-count="positions"]')) === '0', 'pressing Close should close the position');
+  await page.click('.tab[data-tab="open"]');
+});
+
+await check('the ticket keeps its figures when a label is clicked, and says what is missing', async () => {
+  const quantity = () => page.$eval('#quantity', (input) => input.value);
+  const focused = () => page.evaluate(() => document.activeElement.id);
+  const before = await quantity();
+  await page.click('label[for="quantity"]');
+  expect((await quantity()) === before && (await focused()) === 'quantity',
+    `a click on the label should only focus the field, but ${before} became ${await quantity()}`);
+  await page.$eval('#quantity', (input) => {
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.click('.level.bid:nth-child(4)');
+  await page.click('#submit');
+  await sleep(100);
+  expect((await read('#quantity-error')).includes('whole number') && (await focused()) === 'quantity',
+    `the field should say what is missing, but says "${await read('#quantity-error')}"`);
+  await page.keyboard.type('300');
+  expect(await page.$eval('#quantity-error', (note) => note.hidden), 'the message should go once the order is complete');
+  await page.keyboard.press('ArrowUp');
+  expect((await quantity()) === '400', `the up arrow should add 100 shares to 300, not make ${await quantity()}`);
+});
+
+await check('a new market asks first while something is at stake', async () => {
+  await page.evaluate(() => {
+    Math.random = () => 0.0000115;  // the dice throw seed 11
+  });
+  await page.click('#play');  // paused, the agents can't fill the order the question is about
+  await page.click('.level.bid:nth-child(6)');
+  await page.click('#submit');
+  await shows('[data-count="open"]', '1');
+  await page.click('#reseed');
+  expect((await read('#leave-text')).includes('1 open order'), `the question: ${await read('#leave-text')}`);
+  await page.keyboard.press('Escape');
+  await sleep(100);
+  expect((await read('#seed')) === '7' && (await read('[data-count="open"]')) === '1', 'Escape should change nothing');
+  await page.click('#reseed');
+  await page.click('#leave [value="leave"]');
+  await shows('[data-count="open"]', '0');
+  expect((await read('#seed')) === '11' && (await read('[data-count="open"]')) === '0', 'the new market should start');
+  await page.click('#play');
+});
+
 await check('the market runs, and pausing stops it', async () => {
   const before = await read('#clock');
   await sleep(500);
@@ -234,7 +308,7 @@ await check('the keyboard drives the page, and ? lists the shortcuts', async () 
   await page.keyboard.press('3');
   await page.keyboard.press('Minus');
   await page.keyboard.press('s');
-  await sleep(200);
+  await shows('.ticker[aria-selected="true"] .ticker-name', 'INITECH');
   const selected = await page.$$eval('.ticker', (tickers) => tickers.map((ticker) => ticker.getAttribute('aria-selected')));
   expect(selected.join() === 'false,false,true', `3 should show the third stock: ${selected}`);
   expect((await read('#speed-label')) === '5×', 'minus should slow 10× to 5×');
@@ -249,6 +323,33 @@ await check('the keyboard drives the page, and ? lists the shortcuts', async () 
   expect(await page.$eval('#shortcuts', (dialog) => !dialog.open), 'Escape should close the list');
   await page.keyboard.press('b');
   return `${rows} shortcuts listed`;
+});
+
+await check('menus, choices, and the order book work from the keyboard', async () => {
+  const focused = () => page.evaluate(() => document.activeElement.textContent.trim().replace(/\s+/g, ' '));
+  await page.focus('#speed-button');
+  await page.keyboard.press('Enter');
+  expect((await focused()).startsWith('5×'), `the menu should open on its choice, not on "${await focused()}"`);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  expect((await read('#speed-label')) === '2×', 'the arrow keys and Enter should choose 2×');
+  expect((await page.evaluate(() => document.activeElement.id)) === 'speed-button', 'the button should get the focus back');
+  await page.focus('button[data-type="LIMIT"]');
+  await page.keyboard.press('ArrowRight');
+  expect(await page.$eval('button[data-type="MARKET"]', (button) => button.getAttribute('aria-checked')) === 'true',
+    'the right arrow should choose the next order type');
+  await page.keyboard.press('Home');
+  // The book is one stop in the tab order; the arrow keys move through its levels.
+  expect((await page.$$eval('.level', (levels) => levels.filter((level) => level.tabIndex === 0).length)) === 1,
+    'one level of the book should be a tab stop');
+  await page.click('#play');
+  await page.focus('.level[tabindex="0"]');
+  await page.keyboard.press('ArrowDown');
+  const picked = await page.evaluate(() => document.activeElement.querySelector('.px').textContent);
+  await page.keyboard.press('Enter');
+  await page.click('#play');
+  const limit = await page.$eval('#price', (input) => input.value);
+  expect(picked !== '' && limit === picked, `Enter should pick ${picked}, but the limit is ${limit}`);
 });
 
 await check('the command line plays an example in color, and completes commands', async () => {
@@ -273,6 +374,25 @@ await check('the command line plays an example in color, and completes commands'
     'book should run in the session the example left');
   await screenshot('command-line');
   await page.click('.view-tab[data-view="market"]');
+});
+
+await check('the address keeps the view, the stock, and the timeframe', async () => {
+  await page.click('.ticker:nth-child(2)');
+  await page.click('#timeframes button:nth-child(2)');
+  await page.click('.view-tab[data-view="terminal"]');
+  const address = await page.evaluate(() => window.location.search);
+  for (const part of ['symbol=GLOBEX', 'candles=5s', 'view=terminal']) {
+    expect(address.includes(part), `${address} should have ${part}`);
+  }
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('#terminal:not([hidden])', { timeout: 20_000 });
+  await page.evaluate(() => window.history.back());
+  await page.waitForSelector('#market:not([hidden])', { timeout: 5_000 });
+  await shows('.legend-symbol', 'GLOBEX');
+  expect((await read('.legend-symbol')) === 'GLOBEX' && (await read('[data-field="timeframe"]')) === '5s',
+    'Back should show the same stock and timeframe');
+  await page.click('.ticker:nth-child(1)');
+  await page.click('#timeframes button:nth-child(1)');
 });
 
 await check('the theme turns light, is remembered, and turns dark again', async () => {
@@ -320,6 +440,10 @@ await check('a phone screen fits the page', async () => {
   await sleep(1_000);
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(widths[0] <= widths[1], `the page is ${widths[0]}px wide on a ${widths[1]}px screen`);
+  await page.click('#speed-button');
+  const menu = await (await page.$('#speed')).boundingBox();
+  expect(menu.x >= 0 && menu.x + menu.width <= widths[1], `the speed menu runs from ${menu.x} to ${menu.x + menu.width}px`);
+  await page.click('#speed-button');
 });
 await screenshot('market-phone');
 

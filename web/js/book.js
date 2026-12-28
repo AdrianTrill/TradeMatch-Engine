@@ -1,10 +1,9 @@
 // The order book ladder: asks above, bids below, meeting at the spread, with as many levels as the panel has room for.
 // Levels can be grouped into coarser price steps. Each row shades its share of the depth shown, flashes when its size
-// changes, and on hover reads out what sweeping the book down to it would cost.
-import { element, text } from './dom.js';
+// changes, and under the pointer or the keyboard's focus reads out what sweeping the book down to it would cost.
+import { arrowKeys, calm, element, icon, rowHeight, text } from './dom.js';
 import { compact, grouped, price } from './format.js';
 
-const ROW = 20;  // the height of a level, --row in style.css
 const FLASH_GAP = 140;  // milliseconds a row waits between flashes
 
 export const GROUPINGS = [1, 5, 10, 25, 50];  // ticks per row
@@ -15,7 +14,7 @@ export class BookView {
     root.replaceChildren(element('div', 'columns', '<span>Price</span><span>Size</span><span>Orders</span>'));
     this.asks = element('div', 'book-side asks');
     this.mid = element('div', 'book-mid', `
-      <span class="mid-price"><svg class="icon tick"><use href="#i-arrow"/></svg><span class="mid-value">–</span></span>
+      <span class="mid-price">${icon('arrow', 'tick')}<span class="mid-value">–</span></span>
       <span class="mid-note"></span>`);
     this.bids = element('div', 'book-side bids');
     this.gauge = element('div', 'imbalance', `
@@ -23,12 +22,20 @@ export class BookView {
       <span class="imbalance-bar"><i></i></span>
       <span class="imbalance-label sell"><b>–</b> S</span>`);
     root.append(this.asks, this.mid, this.bids, this.gauge);
+    for (const [side, name] of [[this.asks, 'Asks'], [this.bids, 'Bids']]) {
+      side.setAttribute('role', 'group');
+      side.setAttribute('aria-label', `${name}: price, size, and orders`);
+    }
+    // The ladder is one stop in the tab order: the arrow keys climb it, and Enter picks a price as a click does.
+    arrowKeys(root, '.level', { choose: false });
     this.midPrice = this.mid.querySelector('.mid-price');
     this.midValue = this.mid.querySelector('.mid-value');
     this.midNote = this.mid.querySelector('.mid-note');
     this.gaugeFill = this.gauge.querySelector('i');
     [this.gaugeBuy, this.gaugeSell] = this.gauge.querySelectorAll('b');
     this.tooltip = element('div', 'book-tooltip');
+    this.tooltip.id = 'book-tooltip';
+    this.tooltip.setAttribute('role', 'tooltip');
     this.tooltip.hidden = true;
     document.body.append(this.tooltip);
     this.rows = 0;
@@ -62,20 +69,28 @@ export class BookView {
   }
 
   layout() {
-    const rows = Math.max(3, Math.floor(this.asks.clientHeight / ROW));
+    const rows = Math.max(3, Math.floor(this.asks.clientHeight / rowHeight()));
     if (rows !== this.rows) {
       this.rows = rows;
       this.askCells = this.build(this.asks, 'ask', rows);
       this.bidCells = this.build(this.bids, 'bid', rows);
+      for (const { row } of this.askCells) {
+        row.tabIndex = -1;
+      }
+      for (const { row, index } of this.bidCells) {
+        row.tabIndex = index === 0 ? 0 : -1;  // Tab lands on the best bid
+      }
     }
   }
 
   build(container, side, count) {
     const cells = [];
     for (let index = 0; index < count; index += 1) {
-      const row = element('div', `level ${side}`, `
-        <div class="depth-bar"></div><div class="bar"></div><div class="flash"></div>
-        <span class="px"></span><span class="size"></span><span class="orders"></span>`);
+      const row = element('button', `level ${side}`, `
+        <span class="depth-bar"></span><span class="bar"></span><span class="flash"></span>
+        <span class="px"></span> <span class="size"></span> <span class="orders"></span>`);
+      row.type = 'button';
+      row.setAttribute('aria-describedby', 'book-tooltip');
       const cell = {
         row,
         side,
@@ -89,8 +104,12 @@ export class BookView {
         level: null,
         flashed: 0,
       };
-      row.addEventListener('mouseenter', () => this.hover(cell));
-      row.addEventListener('mouseleave', () => this.hover(null));
+      for (const event of ['mouseenter', 'focus']) {
+        row.addEventListener(event, () => this.hover(cell));
+      }
+      for (const event of ['mouseleave', 'blur']) {
+        row.addEventListener(event, () => this.hover(null));
+      }
       row.addEventListener('click', () => cell.level && this.onPick?.(cell.level[0], side));
       cells.push(cell);
     }
@@ -132,9 +151,7 @@ export class BookView {
     this.sizes = this.shown;
     this.updateMid(view, bids, asks);
     this.updateGauge(bids, asks);
-    if (this.hovered) {
-      this.hover(this.hovered);
-    }
+    this.readOut();
   }
 
   fill(cell, level, largest, depthShare, now) {
@@ -142,8 +159,8 @@ export class BookView {
     text(cell.price, level ? price(level[0]) : '');
     text(cell.size, level ? grouped(level[1]) : '');
     text(cell.orders, level ? level[2] : '');
-    setWidth(cell.bar, level ? level[1] / largest : 0);
-    setWidth(cell.depthBar, level ? depthShare : 0);
+    slide(cell.bar, level ? level[1] / largest : 0);
+    slide(cell.depthBar, level ? depthShare : 0);
     const key = level ? `${cell.side}${level[0]}` : '';
     const mine = level ? this.mine.get(key) : undefined;
     cell.row.classList.toggle('mine', mine !== undefined);
@@ -154,7 +171,7 @@ export class BookView {
     // Flash a level whose size changed: in its side's color when it grew, neutral when it shrank.
     const before = this.sizes.get(key);
     this.shown.set(key, level[1]);
-    if (before !== undefined && before !== level[1] && now - cell.flashed > FLASH_GAP) {
+    if (before !== undefined && before !== level[1] && now - cell.flashed > FLASH_GAP && !calm()) {
       cell.flashed = now;
       cell.flash.className = `flash ${level[1] > before ? 'grew' : 'shrank'}`;
       cell.flash.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
@@ -167,7 +184,7 @@ export class BookView {
       this.midPrice.className = 'mid-price auction';
       this.lastPrice = null;
       text(this.midValue, price(view.auction.price));
-      text(this.midNote, `Indicative uncross · ${grouped(view.auction.matched)} would trade`);
+      text(this.midNote, `${grouped(view.auction.matched)} would trade now`);
       return;
     }
     if (view.last !== null && view.last !== this.lastPrice) {
@@ -195,42 +212,58 @@ export class BookView {
     const buy = total(bids);
     const sell = total(asks);
     const share = buy + sell === 0 ? 0.5 : buy / (buy + sell);
-    setWidth(this.gaugeFill, share);
+    slide(this.gaugeFill, share, -1);
     text(this.gaugeBuy, `${Math.round(share * 100)}%`);
     text(this.gaugeSell, `${100 - Math.round(share * 100)}%`);
   }
 
-  // Highlights the levels from the spread to the one under the pointer, and reads out what sweeping them would take.
+  // Points the readout at the level under the pointer or the focus, or puts it away. It is placed once, here, and then
+  // kept up to date by every frame, so that following a level costs no layout.
   hover(cell) {
-    for (const other of [...this.askCells, ...this.bidCells]) {
-      other.row.classList.remove('swept');
-    }
     this.hovered = cell;
-    if (!cell || !cell.level) {
-      this.tooltip.hidden = true;
+    this.readOut();
+    if (this.tooltip.hidden) {
       return;
     }
-    const levels = this.sides[cell.side];
+    const box = cell.row.getBoundingClientRect();
+    const tip = this.tooltip.getBoundingClientRect();
+    const { clientWidth: width, clientHeight: height } = document.documentElement;
+    const beside = Math.max(8, box.top + (box.height - tip.height) / 2);
+    this.tooltip.style.right = `${Math.min(width - tip.width - 8, width - box.left + 10)}px`;
+    this.tooltip.style.top = `${Math.min(height - tip.height - 8, beside)}px`;
+  }
+
+  // Highlights the levels from the spread to the one pointed at, and reads out what sweeping them would take.
+  readOut() {
+    const cell = this.hovered;
+    if (!cell && this.tooltip.hidden) {
+      return;
+    }
+    const levels = cell?.level ? this.sides[cell.side] : [];
     const depth = levels.findIndex((level) => level[0] === cell.level[0]);
+    this.tooltip.hidden = depth < 0;
+    for (const { row, side, index } of [...this.askCells, ...this.bidCells]) {
+      const rank = side === 'ask' ? this.rows - 1 - index : index;  // 0 at the spread
+      row.classList.toggle('swept', depth >= rank && side === cell.side);
+    }
+    if (depth < 0) {
+      return;
+    }
     const swept = levels.slice(0, depth + 1);
     const shares = total(swept);
     const cost = swept.reduce((sum, level) => sum + level[0] * level[1], 0);
-    const cells = cell.side === 'ask' ? this.askCells.slice(this.rows - 1 - depth) : this.bidCells.slice(0, depth + 1);
-    for (const sweptCell of cells) {
-      sweptCell.row.classList.add('swept');
-    }
-    const verb = cell.side === 'ask' ? 'Buying' : 'Selling';
-    this.tooltip.innerHTML = `
-      <div class="tooltip-title">${verb} down to ${price(cell.level[0])}</div>
+    // A buyer sweeps up through the asks, and a seller down through the bids.
+    const words = cell.side === 'ask' ? 'Buying up to' : 'Selling down to';
+    const html = `
+      <div class="tooltip-title">${words} ${price(cell.level[0])}</div>
       <dl><dt>Shares</dt><dd>${grouped(shares)}</dd>
       <dt>Average price</dt><dd>${(cost / shares / 100).toFixed(3)}</dd>
       <dt>Value</dt><dd>$${compact(cost / 100)}</dd>
       <dt>Levels</dt><dd>${swept.length}</dd></dl>`;
-    this.tooltip.hidden = false;
-    const box = cell.row.getBoundingClientRect();
-    const tip = this.tooltip.getBoundingClientRect();
-    this.tooltip.style.left = `${Math.max(8, box.left - tip.width - 10)}px`;
-    this.tooltip.style.top = `${Math.min(window.innerHeight - tip.height - 8, Math.max(8, box.top + box.height / 2 - tip.height / 2))}px`;
+    if (html !== this.tooltipShown) {
+      this.tooltipShown = html;
+      this.tooltip.innerHTML = html;
+    }
   }
 }
 
@@ -257,9 +290,11 @@ function total(levels) {
   return levels.reduce((sum, level) => sum + level[1], 0);
 }
 
-function setWidth(node, share) {
-  const width = `${(Math.min(1, share) * 100).toFixed(1)}%`;
-  if (node.style.width !== width) {
-    node.style.width = width;
+// Shows a share of a full-width bar by sliding the rest of it out of its row, to the right or, with a direction of -1,
+// to the left. Moving a bar, unlike resizing it, costs the browser no layout.
+function slide(node, share, direction = 1) {
+  const transform = `translateX(${(direction * (1 - Math.min(1, share)) * 100).toFixed(1)}%)`;
+  if (node.style.transform !== transform) {
+    node.style.transform = transform;
   }
 }

@@ -1,6 +1,6 @@
 // The dark and light themes. The choice is remembered (index.html applies it before the page first paints), and the
 // canvases re-read their colors when it changes.
-import { $ } from './dom.js';
+import { $, calm, icon } from './dom.js';
 import { readPalette } from './palette.js';
 
 const KEY = 'tradematch-theme';
@@ -17,7 +17,7 @@ function apply(name) {
   readPalette();
   const next = name === 'dark' ? 'light' : 'dark';
   const button = $('#theme');
-  button.innerHTML = `<svg class="icon"><use href="#i-${next === 'light' ? 'sun' : 'moon'}"/></svg>`;
+  button.innerHTML = icon(next === 'light' ? 'sun' : 'moon');
   button.title = `${next === 'light' ? 'Light' : 'Dark'} theme (T)`;
   button.setAttribute('aria-label', `Switch to the ${next} theme`);
 }
@@ -35,7 +35,7 @@ export function toggleTheme() {
     redrawCanvases();
   };
   // The page cross-fades to the new theme, with the canvases already redrawn in its colors.
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (document.startViewTransition && !calm()) {
     // A switch made while one is still fading skips that fade, which rejects its promise: that's expected.
     document.startViewTransition(change).ready.catch(() => {});
   } else {

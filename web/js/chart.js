@@ -1,25 +1,33 @@
 // The price chart: candles at a chosen timeframe on a time axis, with volume, the hidden fair value, the day's VWAP,
 // each day's auctions and close shaded, the auction crosses marked, and a crosshair. The wheel zooms, dragging
-// scrolls back in time, and a double click returns to the live edge. The visitor's working orders are lines whose
-// labels drag to move them and cancel with their ×, fills are triangles, and a position's average price is a line.
-import { crisp, font, niceStep, surface, tag } from './canvas.js';
-import { text } from './dom.js';
-import { clock, compact, grouped, price } from './format.js';
+// scrolls back in time, and a double click returns to the live edge; the arrow keys and the buttons above the chart do
+// the same, and the pointer reads out the candle under it. The visitor's working orders are lines whose labels drag to
+// move them and cancel with their ×, fills are B and S marks at their candles, and a position is a line at its average
+// price that says what it is worth.
+import { caption, card, crisp, dot, faded, font, priceStep, surface, tag } from './canvas.js';
+import { byFinger, sizeOf, text } from './dom.js';
+import { clock, compact, grouped, money, price } from './format.js';
 import { lowerBound } from './history.js';
 import { palette } from './palette.js';
 
-const AXIS = 68;  // width of the price axis
-const TIME_AXIS = 24;  // height of the time axis
-const TOP = 66;  // room above the candles for the legend
+const AXIS = 72;  // width of the price axis
+const TIME_AXIS = 26;  // height of the time axis
+const ABOVE = 29;  // room above the candles besides the legend: its margin, and the names of the auctions under it
+const MARK = 16;  // size of a fill's mark
+const LABEL = 22;  // height of an order's or a position's label
 const RIGHT_PAD = 3;  // empty slots to the right of the live candle
-const ZOOM = { min: 20, max: 480, initial: 96 };
+const ZOOM = { min: 20, max: 480, initial: 96 };  // slots shown
+const ROOMY = 6.5;  // the narrowest slot, in pixels, that the chart starts with
+const ZOOM_STEP = 1.35;  // for a key or a button; the wheel zooms by how far it turns
+const PAN_STEP = 0.25;  // of the slots shown
+const OLDEST = 10;  // slots of the market's start that stay in view, so that looking back never ends on an empty chart
 const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 14_400];
-const ORDER_TYPES = { LIMIT: 'LMT', MARKET: 'MKT', STOP: 'STP', STOP_LIMIT: 'STP LMT' };
+const ORDER_TYPES = { LIMIT: 'limit', STOP: 'stop', STOP_LIMIT: 'stop limit' };
 
 export const TIMEFRAMES = [1, 5, 15, 60];
 
 export class PriceChart {
-  constructor(canvas, legend, liveButton) {
+  constructor(canvas, legend, liveButton, tools) {
     this.canvas = canvas;
     this.legend = legend;
     this.liveButton = liveButton;
@@ -38,6 +46,8 @@ export class PriceChart {
     this.handlers = { cancel: () => {}, move: () => {} };
     this.listen();
     liveButton.addEventListener('click', () => this.goLive());
+    this.tools = Object.fromEntries([...tools.children].map((button) => [button.dataset.move, button]));
+    tools.addEventListener('click', (event) => this.move(event.target.closest('[data-move]')?.dataset.move));
     for (const button of legend.querySelectorAll('[data-series]')) {
       button.addEventListener('click', () => {
         this.show[button.dataset.series] = !this.show[button.dataset.series];
@@ -68,6 +78,34 @@ export class PriceChart {
     this.range = null;
   }
 
+  // One step of a button or a key, while there is one to take.
+  move(name) {
+    if (!this.layout || this.tools[name]?.getAttribute('aria-disabled') !== 'false') {
+      return;
+    }
+    const slots = Math.max(1, Math.round(this.visible * PAN_STEP));
+    if (name === 'in' || name === 'out') {
+      this.zoom(name === 'in' ? 1 / ZOOM_STEP : ZOOM_STEP);
+    } else if (name === 'back' || name === 'forward') {
+      this.scrollTo((this.anchor ?? this.layout.liveSlot) + (name === 'back' ? -slots : slots));
+    }
+  }
+
+  // Shows `slot` as the newest; the live slot, or anything beyond it, follows the market.
+  scrollTo(slot) {
+    const newest = Math.max(OLDEST, Math.round(slot));
+    this.anchor = newest >= this.layout.liveSlot ? null : newest;
+  }
+
+  // Shows `factor` times as many slots, up to the whole market so far, keeping the one under `pointer` in place, or the
+  // newest one by default.
+  zoom(factor, pointer = this.layout.plot) {
+    const { firstSlot, slotWidth, plot, most } = this.layout;
+    const slot = firstSlot + pointer / slotWidth;
+    this.visible = Math.round(Math.min(most, Math.max(ZOOM.min, this.visible * factor)));
+    this.scrollTo(slot - (pointer / plot) * (this.visible + RIGHT_PAD) + this.visible - 1);
+  }
+
   listen() {
     const canvas = this.canvas;
     const position = (event) => {
@@ -87,11 +125,7 @@ export class PriceChart {
         canvas.style.cursor = !box ? '' : box.kind === 'cancel' ? 'pointer' : box.draggable ? 'ns-resize' : 'default';
       }
       if (this.drag && this.layout) {
-        const slots = (this.drag.x - this.hover.x) / this.layout.slotWidth;
-        this.anchor = Math.min(this.layout.liveSlot, Math.round(this.drag.anchor + slots));
-        if (this.anchor >= this.layout.liveSlot) {
-          this.anchor = null;
-        }
+        this.scrollTo(this.drag.anchor + (this.drag.x - this.hover.x) / this.layout.slotWidth);
       }
     });
     canvas.addEventListener('pointerleave', () => {
@@ -133,21 +167,29 @@ export class PriceChart {
     canvas.addEventListener('pointercancel', release);
     canvas.addEventListener('dblclick', () => this.goLive());
     canvas.addEventListener('wheel', (event) => {
-      if (!this.layout) {
+      if (this.layout) {
+        event.preventDefault();
+        this.zoom(Math.exp(event.deltaY * 0.0015), position(event).x);
+      }
+    }, { passive: false });
+    // A finger moving up or down the chart scrolls the page, except on an order's label, which it drags.
+    canvas.addEventListener('touchstart', (event) => {
+      if (event.touches.length === 1 && orderAt(position(event.touches[0]))) {
+        event.preventDefault();
+      }
+    }, { passive: false });
+    const keys = { ArrowLeft: 'back', ArrowRight: 'forward', ArrowUp: 'in', ArrowDown: 'out' };
+    canvas.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || !(event.key in keys || event.key === 'End')) {
         return;
       }
       event.preventDefault();
-      // Zoom around the slot under the pointer, which stays put.
-      const { firstSlot, slotWidth, liveSlot } = this.layout;
-      const pointer = position(event).x;
-      const slot = firstSlot + pointer / slotWidth;
-      const visible = Math.round(Math.min(ZOOM.max, Math.max(ZOOM.min, this.visible * Math.exp(event.deltaY * 0.0015))));
-      const width = this.layout.plot / (visible + RIGHT_PAD);
-      const first = slot - pointer / width;
-      const anchor = Math.round(first + visible - 1);
-      this.visible = visible;
-      this.anchor = anchor >= liveSlot ? null : anchor;
-    }, { passive: false });
+      if (event.key === 'End') {
+        this.goLive();
+      } else {
+        this.move(keys[event.key]);
+      }
+    });
   }
 
   draw({ view, history, config, overlay }) {
@@ -157,14 +199,15 @@ export class PriceChart {
     const length = timeframe * 1e9;
     const bars = history.bars(timeframe);
     const plot = width - AXIS;
+    const top = sizeOf(this.legend).height + ABOVE;
     const bottom = height - TIME_AXIS;
-    const volumeTop = bottom - Math.max(36, Math.round((bottom - TOP) * 0.17));
-    const priceBottom = volumeTop - 10;
+    const volumeTop = bottom - Math.max(36, Math.round((bottom - top) * 0.18));
+    const priceBottom = volumeTop - 12;
 
     const liveSlot = Math.floor(view.time / length);
     if (this.fit) {
-      // A short history fills the chart with wider candles rather than leaving it mostly empty.
-      this.visible = Math.max(ZOOM.min, Math.min(ZOOM.initial, liveSlot + 1));
+      // A short history, or a narrow screen, gets fewer and wider candles.
+      this.visible = Math.max(ZOOM.min, Math.min(ZOOM.initial, Math.floor(plot / ROOMY), liveSlot + 1));
       this.fit = false;
     }
     const lastSlot = this.anchor ?? liveSlot;
@@ -172,22 +215,28 @@ export class PriceChart {
     const slotWidth = plot / (this.visible + RIGHT_PAD);
     const xOfSlot = (slot) => (slot - firstSlot + 0.5) * slotWidth;
     const xOfTime = (time) => (time / length - firstSlot) * slotWidth;
-    this.layout = { plot, firstSlot, slotWidth, liveSlot, priceAt: () => 0 };
+    const most = Math.min(ZOOM.max, Math.max(ZOOM.initial, liveSlot + 1));
+    this.layout = { plot, top, bottom, firstSlot, lastSlot, slotWidth, liveSlot, most, length, xOfSlot, xOfTime,
+      priceAt: () => 0 };
     this.liveButton.hidden = this.anchor === null;
+    this.enable('in', this.visible > ZOOM.min);
+    this.enable('out', this.visible < most);
+    this.enable('back', firstSlot > 0);
+    this.enable('forward', this.anchor !== null);
 
     const first = lowerBound(bars, firstSlot * length);
     const end = lowerBound(bars, (lastSlot + 1) * length);
     const shown = bars.slice(first, end);
 
-    this.drawSessions(context, config, firstSlot, lastSlot, length, xOfTime, plot, bottom);
+    this.drawSessions(context, config);
     if (bars.length === 0) {
       this.legendFor(view, null, null);
       context.font = font(13);
       context.fillStyle = palette.muted;
       context.textAlign = 'center';
-      context.fillText('Waiting for the opening auction to trade…', plot / 2, (TOP + priceBottom) / 2);
+      context.fillText('Waiting for the opening auction to trade…', plot / 2, (top + priceBottom) / 2);
       context.textAlign = 'left';
-      this.drawTimeAxis(context, config, firstSlot, lastSlot, length, xOfTime, plot, bottom, height);
+      this.drawTimeAxis(context, config);
       return;
     }
 
@@ -211,87 +260,60 @@ export class PriceChart {
       this.range.high += (target.high - this.range.high) * 0.25;
     }
     const range = this.range;
-    const y = (value) => TOP + ((range.high - value) / (range.high - range.low)) * (priceBottom - TOP);
-    const priceAt = (pixel) => range.high - ((pixel - TOP) / (priceBottom - TOP)) * (range.high - range.low);
+    const y = (value) => top + ((range.high - value) / (range.high - range.low)) * (priceBottom - top);
+    const priceAt = (pixel) => range.high - ((pixel - top) / (priceBottom - top)) * (range.high - range.low);
     this.layout.priceAt = priceAt;
 
-    // Grid lines at round prices.
-    const step = Math.max(1, niceStep(range.high - range.low, Math.max(2, Math.floor((priceBottom - TOP) / 48))));
+    // Grid lines at round prices, and the column of the candle under the pointer.
+    const step = priceStep(range.high - range.low, Math.max(2, Math.floor((priceBottom - top) / 30)));
     const gridPrices = [];
     context.strokeStyle = palette.grid;
+    context.beginPath();
     for (let value = Math.ceil(range.low / step) * step; value <= range.high; value += step) {
       gridPrices.push(value);
-      context.beginPath();
       context.moveTo(0, crisp(y(value)));
       context.lineTo(plot, crisp(y(value)));
-      context.stroke();
     }
-    this.drawTimeAxis(context, config, firstSlot, lastSlot, length, xOfTime, plot, bottom, height);
-
-    // Volume along the bottom, then the candles.
-    const body = Math.max(1, Math.min(slotWidth * 0.7, 18));
-    const loudest = Math.max(1, ...shown.map((bar) => bar[5]));
-    for (const bar of shown) {
-      const x = xOfSlot(bar[0] / length);
-      const up = bar[4] >= bar[1];
-      context.fillStyle = up ? palette.buy : palette.sell;
-      context.globalAlpha = 0.28;
-      const size = Math.max(1, (bar[5] / loudest) * (bottom - volumeTop - 2));
-      context.fillRect(x - body / 2, bottom - size, body, size);
-      context.globalAlpha = 1;
-      context.strokeStyle = context.fillStyle;
-      context.beginPath();
-      context.moveTo(crisp(x), Math.round(y(bar[2])));
-      context.lineTo(crisp(x), Math.round(y(bar[3])));
-      context.stroke();
-      const top = y(Math.max(bar[1], bar[4]));
-      context.fillRect(Math.round(x - body / 2), Math.round(top), Math.round(body), Math.max(1, Math.round(y(Math.min(bar[1], bar[4])) - top)));
+    context.stroke();
+    const hoverSlot = this.hover ? Math.floor(firstSlot + this.hover.x / slotWidth) : -1;
+    const pointing = hoverSlot >= 0 && !this.drag && !this.orderDrag && this.hover.x < plot && this.hover.y < bottom;
+    const hover = pointing ? this.hover : null;
+    this.drawTimeAxis(context, config, hover ? xOfSlot(hoverSlot) : null);
+    if (hover) {
+      context.fillStyle = palette.hover;
+      context.fillRect(xOfSlot(hoverSlot) - slotWidth / 2, top, slotWidth, bottom - top);
     }
 
-    // The fair value through every bar, and the VWAP, which starts over each day.
+    this.drawCandles(context, shown, y, volumeTop);
+
+    // The VWAP, which starts over each day, and the fair value through every bar.
     const dayLength = config.dayLength;
     if (this.show.vwap) {
-      this.line(context, shown, 7, xOfSlot, y, length, palette.vwap, [], (bar, previous) =>
+      this.line(context, shown, 7, y, palette.vwap, [], (bar, previous) =>
         Math.floor(bar[0] / dayLength) !== Math.floor(previous[0] / dayLength));
     }
     if (this.show.fair) {
-      this.line(context, shown, 6, xOfSlot, y, length, palette.fair, [4, 3], () => false);
+      this.line(context, shown, 6, y, palette.fair, [6, 4], () => false);
     }
 
-    this.drawCrosses(context, view.crosses, config, firstSlot, lastSlot, length, xOfSlot, y, plot);
+    this.drawCrosses(context, view.crosses, config, y);
 
     // During a call auction, the price its uncross would trade at now.
     if (view.auction && this.anchor === null) {
-      const level = crisp(y(view.auction.price));
-      context.setLineDash([6, 4]);
-      context.strokeStyle = palette.auction;
-      context.beginPath();
-      context.moveTo(0, level);
-      context.lineTo(plot, level);
-      context.stroke();
-      context.setLineDash([]);
-      context.font = font(10, 700);
-      context.fillStyle = palette.auction;
-      context.fillText('INDICATIVE UNCROSS', 8, level - 6);
+      this.level(context, y(view.auction.price), palette.auction, [6, 4]);
+      context.font = font(11.5, 650);
+      caption(context, 'Uncross now', 10, y(view.auction.price) - 7, palette.auction);
     }
 
     // The last price, and the price under the pointer, tagged on the axis.
     const last = view.last ?? bars.at(-1)[4];
     const lastBar = bars.at(-1);
-    const lastColor = lastBar[4] >= lastBar[1] ? palette.buy : palette.sell;
+    const rising = lastBar[4] >= lastBar[1];
     const tags = [];
     if (this.anchor === null) {
-      context.setLineDash([2, 3]);
-      context.strokeStyle = lastColor;
-      context.globalAlpha = 0.7;
-      context.beginPath();
-      context.moveTo(0, crisp(y(last)));
-      context.lineTo(plot, crisp(y(last)));
-      context.stroke();
-      context.setLineDash([]);
-      context.globalAlpha = 1;
-      tags.push({ y: y(last), text: price(last), background: lastColor,
-        color: lastBar[4] >= lastBar[1] ? palette.onBuy : palette.onSell });
+      this.level(context, y(last), rising ? palette.buy : palette.sell, [3, 3]);
+      tags.push({ y: y(last), text: price(last), background: rising ? palette.buyFill : palette.sellFill,
+        color: rising ? palette.onBuy : palette.onSell });
     }
     if (this.show.fair) {
       tags.push({ y: y(view.fair), text: price(view.fair), background: palette.fair, color: palette.surface });
@@ -301,173 +323,261 @@ export class PriceChart {
         color: palette.surface });
     }
     if (overlay) {
-      this.drawOverlay(context, overlay, firstSlot, lastSlot, length, xOfSlot, y, plot, priceBottom, tags);
+      this.drawFills(context, overlay.fills, shown, y);
+      this.drawOverlay(context, overlay, y, priceBottom, tags);
     }
-    const hover = this.hover && !this.drag && this.hover.x < plot && this.hover.y < bottom ? this.hover : null;
     if (hover) {
-      tags.push({ y: hover.y, text: price(Math.round(priceAt(hover.y))), background: palette.surfaceRaised,
-        color: palette.text, border: true });
+      tags.push({ y: hover.y, text: price(Math.round(priceAt(hover.y))), background: palette.text2,
+        color: palette.surface });
     }
-    context.font = font(11);
-    context.fillStyle = palette.muted;
-    for (const value of gridPrices) {
-      if (tags.every((other) => Math.abs(other.y - y(value)) > 13)) {
-        context.fillText(price(value), plot + 10, crisp(y(value)) + 4);
-      }
-    }
-    // Spread the tags apart when they would overlap, keeping their order.
+    // Spread the tags apart when they would overlap, keeping their order, then label the grid lines they leave free.
     tags.sort((a, b) => a.y - b.y);
     for (let index = 1; index < tags.length; index += 1) {
-      tags[index].y = Math.max(tags[index].y, tags[index - 1].y + 19);
+      tags[index].y = Math.max(tags[index].y, tags[index - 1].y + 21);
+    }
+    context.font = font(12);
+    context.fillStyle = palette.text2;
+    for (const value of gridPrices) {
+      if (tags.every((other) => Math.abs(other.y - y(value)) > 17)) {
+        context.fillText(price(value), plot + 12, crisp(y(value)) + 4);
+      }
     }
     for (const label of tags) {
-      tag(context, label.text, plot + 4, Math.min(bottom - 10, Math.max(10, label.y)), label.background, label.color);
+      tag(context, label.text, plot + 6, Math.min(bottom - 10, Math.max(10, label.y)), label.background, label.color);
     }
 
-    // The crosshair, snapped to the slot under the pointer.
-    let hovered = null;
+    const candle = hover ? bars[lowerBound(bars, hoverSlot * length)] : undefined;
+    const hovered = candle && candle[0] === hoverSlot * length ? candle : null;
     if (hover) {
-      const slot = Math.floor(firstSlot + hover.x / slotWidth);
-      const x = xOfSlot(slot);
-      hovered = bars[lowerBound(bars, slot * length)];
-      if (!hovered || hovered[0] !== slot * length) {
-        hovered = null;
-      }
-      context.strokeStyle = palette.crosshair;
-      context.setLineDash([4, 4]);
-      context.beginPath();
-      context.moveTo(crisp(x), TOP - 8);
-      context.lineTo(crisp(x), bottom);
-      context.moveTo(0, crisp(hover.y));
-      context.lineTo(plot, crisp(hover.y));
-      context.stroke();
-      context.setLineDash([]);
-      const label = timeLabel(slot * length, dayLength, timeframe);
-      context.font = font(11, 600);
-      const labelWidth = context.measureText(label).width + 14;
-      context.fillStyle = palette.surfaceRaised;
-      context.strokeStyle = palette.borderStrong;
-      context.beginPath();
-      context.roundRect(Math.round(x - labelWidth / 2), bottom + 3, labelWidth, 18, 4);
-      context.fill();
-      context.stroke();
-      context.fillStyle = palette.text;
-      context.textAlign = 'center';
-      context.fillText(label, x, bottom + 16);
-      context.textAlign = 'left';
+      this.drawCrosshair(context, hover, hoverSlot, config);
+    }
+    if (hovered) {
+      // At the end of the chart away from the candle, so that the candles around it stay in sight.
+      const under = y((hovered[2] + hovered[3]) / 2) < (top + priceBottom) / 2;
+      this.drawCard(context, hovered, overlay?.fills ?? [], under ? bottom : top, config);
     }
     // The legend follows the pointer, or else shows the newest bar in view, each against the bar before.
     const focus = hovered ?? (this.anchor === null ? bars.at(-1) : shown.at(-1));
     this.legendFor(view, focus ?? null, focus ? bars[lowerBound(bars, focus[0]) - 1] ?? null : null);
   }
 
-  // The visitor's fills as triangles, the position's average price, and the working orders as lines with labels.
-  drawOverlay(context, overlay, firstSlot, lastSlot, length, xOfSlot, y, plot, priceBottom, tags) {
-    for (const [, time, , , side, fillPrice] of overlay.fills) {
-      const slot = Math.floor(time / length);
-      if (slot < firstSlot || slot > lastSlot) {
+  // The figures of the candle under the pointer, and what the visitor traded in it.
+  drawCard(context, [start, open, high, low, close, volume, fair], fills, at, config) {
+    const { plot, top, bottom, length, xOfSlot } = this.layout;
+    const lines = [['Open', price(open)], ['High', price(high)], ['Low', price(low)],
+      ['Close', price(close), close >= open ? palette.buy : palette.sell], ['Volume', grouped(volume)]];
+    if (this.show.fair) {
+      lines.push(['Fair value', price(fair), palette.fair]);
+    }
+    for (const { slot, side, shares, cost } of fillsBySlot(fills, length)) {
+      if (slot === start / length) {
+        lines.push([side === 'BUY' ? 'You bought' : 'You sold',
+          `${grouped(shares)} at ${(cost / shares / 100).toFixed(2)}`, side === 'BUY' ? palette.buy : palette.sell]);
+      }
+    }
+    const time = timeLabel(start, config.dayLength, this.timeframe);
+    const span = this.timeframe === 1 ? '' : `, ${this.timeframe === 60 ? '1 minute' : `${this.timeframe} seconds`}`;
+    const bounds = { left: 4, right: plot - 4, top: top + 4, bottom: bottom - 4 };
+    card(context, xOfSlot(start / length), at, bounds, `${time}${span}`, lines);
+  }
+
+  // A dashed line across the chart at one price.
+  level(context, at, color, dash, opacity = 0.85) {
+    context.setLineDash(dash);
+    context.strokeStyle = color;
+    context.globalAlpha = opacity;
+    context.beginPath();
+    context.moveTo(0, crisp(at));
+    context.lineTo(this.layout.plot, crisp(at));
+    context.stroke();
+    context.setLineDash([]);
+    context.globalAlpha = 1;
+  }
+
+  // The candles, over their volume along the bottom, scaled to its peak in view.
+  drawCandles(context, shown, y, volumeTop) {
+    const { bottom, slotWidth, xOfSlot, length } = this.layout;
+    let body = Math.max(1, Math.round(Math.min(slotWidth * 0.72, 28)));
+    const wick = body >= 12 ? 2 : 1;
+    body -= body > 1 && (body - wick) % 2 !== 0 ? 1 : 0;  // so that the wick sits exactly in the middle
+    const radius = body >= 8 ? 2 : 0;
+    const loudest = Math.max(1, ...shown.map((bar) => bar[5]));
+    const box = (left, top, height, corners) => {
+      context.beginPath();
+      context.roundRect(left, top, body, height, corners);
+      context.fill();
+    };
+    for (const bar of shown) {
+      const left = Math.round(xOfSlot(bar[0] / length) - body / 2);
+      context.fillStyle = bar[4] >= bar[1] ? palette.buy : palette.sell;
+      const size = Math.max(1, Math.round((bar[5] / loudest) * (bottom - volumeTop - 2)));
+      context.globalAlpha = 0.42;
+      box(left, bottom - size, size, [radius, radius, 0, 0]);
+      context.globalAlpha = 1;
+      const high = Math.round(y(bar[2]));
+      context.fillRect(left + (body - wick) / 2, high, wick, Math.max(1, Math.round(y(bar[3])) - high));
+      const top = Math.round(y(Math.max(bar[1], bar[4])));
+      box(left, top, Math.max(1, Math.round(y(Math.min(bar[1], bar[4]))) - top), radius);
+    }
+    context.font = font(11.5);
+    caption(context, `Volume · peak ${compact(loudest)}`, 10, volumeTop + 7, palette.muted);
+  }
+
+  // The crosshair, snapped to the slot under the pointer, with its time on the axis.
+  drawCrosshair(context, hover, slot, config) {
+    const { plot, top, bottom, xOfSlot, length } = this.layout;
+    const x = xOfSlot(slot);
+    context.strokeStyle = palette.crosshair;
+    context.setLineDash([4, 4]);
+    context.beginPath();
+    context.moveTo(crisp(x), top - 8);
+    context.lineTo(crisp(x), bottom);
+    context.moveTo(0, crisp(hover.y));
+    context.lineTo(plot, crisp(hover.y));
+    context.stroke();
+    context.setLineDash([]);
+    const label = timeLabel(slot * length, config.dayLength, this.timeframe);
+    context.font = font(12, 650);
+    const width = Math.ceil(context.measureText(label).width) + 14;
+    const left = Math.round(Math.min(plot - width, Math.max(0, x - width / 2)));
+    context.fillStyle = palette.text2;
+    context.beginPath();
+    context.roundRect(left, bottom + 3, width, 20, 5);
+    context.fill();
+    context.fillStyle = palette.surface;
+    context.fillText(label, left + 7, bottom + 17);
+  }
+
+  // Greys out a button that has nothing left to do. It stays focusable, since that can change at any moment.
+  enable(name, able) {
+    const value = String(!able);
+    if (this.tools[name].getAttribute('aria-disabled') !== value) {
+      this.tools[name].setAttribute('aria-disabled', value);
+    }
+  }
+
+  // The visitor's fills: a dot at the price, and a B under the candle or an S over it, one for all of a side's fills in
+  // the candle. Where the marks of neighbouring candles would overlap, the newest one shows.
+  drawFills(context, fills, shown, y) {
+    const { firstSlot, lastSlot, xOfSlot, length } = this.layout;
+    const nearest = { BUY: Infinity, SELL: Infinity };
+    for (const { slot, side, shares, cost } of fillsBySlot(fills, length)) {
+      const bar = shown[lowerBound(shown, slot * length)];
+      if (slot < firstSlot || slot > lastSlot || !bar) {
         continue;
       }
+      const buy = side === 'BUY';
       const x = xOfSlot(slot);
-      const tip = y(fillPrice);
-      const direction = side === 'BUY' ? 1 : -1;  // buys point up at their price from below, sells down from above
-      context.fillStyle = side === 'BUY' ? palette.buy : palette.sell;
+      dot(context, x, y(cost / shares), 3, buy ? palette.buy : palette.sell);
+      if (nearest[side] - x < MARK + 2) {
+        continue;
+      }
+      nearest[side] = x;
+      const left = Math.round(x - MARK / 2);
+      const top = Math.round(buy ? y(bar[3]) + 9 : y(bar[2]) - 9 - MARK);
+      context.beginPath();
+      context.roundRect(left, top, MARK, MARK, 5);
       context.strokeStyle = palette.surface;
-      context.lineWidth = 1.5;
-      context.beginPath();
-      context.moveTo(x, tip + 2 * direction);
-      context.lineTo(x + 5, tip + 10 * direction);
-      context.lineTo(x - 5, tip + 10 * direction);
-      context.closePath();
+      context.lineWidth = 3;
       context.stroke();
-      context.fill();
       context.lineWidth = 1;
+      context.fillStyle = buy ? palette.buyFill : palette.sellFill;
+      context.fill();
+      context.fillStyle = buy ? palette.onBuy : palette.onSell;
+      context.font = font(11, 750);
+      context.textAlign = 'center';
+      context.fillText(buy ? 'B' : 'S', x, top + 12);
+      context.textAlign = 'left';
     }
+  }
 
-    if (overlay.position) {
-      const level = crisp(y(overlay.position.average));
-      context.setLineDash([1, 3]);
-      context.strokeStyle = palette.accent;
-      context.beginPath();
-      context.moveTo(0, level);
-      context.lineTo(plot, level);
-      context.stroke();
-      context.setLineDash([]);
-      tags.push({ y: y(overlay.position.average), text: (overlay.position.average / 100).toFixed(2),
-        background: palette.accent, color: palette.onAccent });
-    }
-
-    // Orders: a line at the price that matters (the limit, or for stops the trigger), and a label at the left.
+  // The position's average price and the working orders, as lines across the chart with a label at the left: what the
+  // position is worth now, and for each order its size, its type, and a × that cancels it.
+  drawOverlay(context, overlay, y, priceBottom, tags) {
+    const inView = (at) => at >= this.layout.top - 10 && at <= priceBottom + 4;
     const labels = [];
+    if (overlay.position && inView(y(overlay.position.average))) {
+      const { shares, average, unrealized } = overlay.position;
+      this.level(context, y(average), palette.accent, [2, 3], 1);
+      labels.push({ y: y(average), color: palette.accent, words: [
+        [`${shares > 0 ? 'Long' : 'Short'} ${compact(Math.abs(shares))}`, palette.text],
+        [money(unrealized), unrealized > 0.5 ? palette.buy : unrealized < -0.5 ? palette.sell : palette.text2],
+      ] });
+      tags.push({ y: y(average), text: (average / 100).toFixed(2), background: palette.accent,
+        color: palette.onAccent });
+    }
+
     for (const [id, , side, type, , , limit, stop, , , remaining] of overlay.orders) {
       if (type === 'MARKET') {
         continue;  // queued for the uncross: no price of its own
       }
-      const dragging = this.orderDrag?.id === id;
+      // The price that matters: the limit, or for stops the trigger.
       const orderPrice = type === 'LIMIT' ? limit : stop;
+      const dragging = this.orderDrag?.id === id;
       const shown = dragging ? this.orderDrag.target : orderPrice;
-      const color = side === 'BUY' ? palette.buy : palette.sell;
-      const level = crisp(y(shown));
-      if (level < TOP - 10 || level > priceBottom + 4) {
+      if (!inView(y(shown))) {
         continue;
       }
-      context.strokeStyle = color;
-      context.setLineDash(type === 'LIMIT' ? [6, 4] : [2, 3]);
-      context.beginPath();
-      context.moveTo(0, level);
-      context.lineTo(plot, level);
-      context.stroke();
-      context.setLineDash([]);
-      labels.push({ id, y: level, color, side, type, remaining, price: orderPrice, shown, dragging });
-      tags.push({ y: level, text: price(shown), background: color, color: side === 'BUY' ? palette.onBuy : palette.onSell });
+      const buy = side === 'BUY';
+      const color = buy ? palette.buy : palette.sell;
+      this.level(context, y(shown), color, type === 'LIMIT' ? [6, 4] : [2, 3], 1);
+      const target = dragging ? ` → ${price(shown)}` : '';
+      labels.push({ id, y: y(shown), color, draggable: type === 'LIMIT', price: orderPrice, remaining,
+        words: [[`${buy ? 'Buy' : 'Sell'} ${compact(remaining)} ${ORDER_TYPES[type]}${target}`, color]] });
+      tags.push({ y: y(shown), text: price(shown), background: buy ? palette.buyFill : palette.sellFill,
+        color: buy ? palette.onBuy : palette.onSell });
     }
+
     labels.sort((a, b) => a.y - b.y);
+    const reach = byFinger() ? 11 : 1;  // how far around a label it still counts as pressed
     let previous = -Infinity;
-    for (const label of labels) {
-      const top = Math.max(label.y - 10, previous + 3);
-      previous = top + 20;
-      const words = `${label.side === 'BUY' ? 'BUY' : 'SELL'} ${compact(label.remaining)} ${ORDER_TYPES[label.type]}${
-        label.dragging ? ` → ${price(label.shown)}` : ''}`;
-      context.font = font(10.5, 700);
-      const width = context.measureText(words).width + 16;
-      // An opaque label tinted with the order's color, over whatever the chart has there.
+    for (const { id, y: at, color, words, ...order } of labels) {
+      const top = Math.round(Math.max(at - LABEL / 2, previous + 3));
+      const bottom = top + LABEL;
+      previous = bottom;
+      context.font = font(11.5, 650);
+      const width = Math.ceil(words.reduce((sum, [part]) => sum + context.measureText(part).width + 8, 10));
+      const cancel = id === undefined ? 0 : LABEL;
+      // An opaque label tinted with the line's color, over whatever the chart has there.
       context.beginPath();
-      context.roundRect(8.5, top + 0.5, width + 21, 19, 5);
+      context.roundRect(8.5, top + 0.5, width + cancel, LABEL - 1, 6);
       context.fillStyle = palette.surface;
       context.fill();
-      context.fillStyle = label.color;
-      context.globalAlpha = 0.16;
+      context.fillStyle = faded(color, 0.16);
       context.fill();
-      context.globalAlpha = 1;
-      context.strokeStyle = label.color;
+      context.strokeStyle = color;
       context.stroke();
-      context.fillStyle = label.color;
-      context.fillText(words, 16, top + 14);
+      let left = 17;
+      for (const [part, tint] of words) {
+        context.fillStyle = tint;
+        context.fillText(part, left, top + 15);
+        left += context.measureText(part).width + 8;
+      }
+      if (id === undefined) {
+        continue;
+      }
       // The ×, behind a divider, cancels the order.
-      context.strokeStyle = label.color;
-      context.globalAlpha = 0.5;
+      const divider = 8 + width;
+      context.strokeStyle = faded(color, 0.5);
       context.beginPath();
-      context.moveTo(crisp(8 + width), top + 4);
-      context.lineTo(crisp(8 + width), top + 16);
+      context.moveTo(crisp(divider), top + 4);
+      context.lineTo(crisp(divider), bottom - 4);
       context.stroke();
-      context.globalAlpha = 1;
-      context.font = font(13, 600);
-      context.fillText('×', 8 + width + 7, top + 15);
+      context.font = font(14, 600);
+      context.fillStyle = color;
+      context.fillText('×', divider + 7, top + 16);
       this.orderBoxes.push(
-        { id: label.id, kind: 'drag', draggable: label.type === 'LIMIT', price: label.price, remaining: label.remaining,
-          left: 8, right: 8 + width, top, bottom: top + 20 },
-        { id: label.id, kind: 'cancel', left: 8 + width, right: 8 + width + 22, top, bottom: top + 20 });
+        { id, ...order, kind: 'drag', left: 8, right: divider, top: top - reach, bottom: bottom + reach },
+        { id, kind: 'cancel', left: divider, right: divider + cancel + reach, top: top - reach,
+          bottom: bottom + reach });
     }
   }
 
-  // A series through the bars' centres, broken where `breaks` says so or where a value is missing.
-  line(context, bars, field, xOfSlot, y, length, color, dash, breaks) {
-    context.save();
-    context.strokeStyle = color;
-    context.lineWidth = 1.6;
-    context.lineJoin = 'round';
-    context.setLineDash(dash);
-    context.beginPath();
+  // A series through the bars' centres, broken where `breaks` says so or where a value is missing. An outline in the
+  // panel's own color lifts it off the candles it crosses, unless they are too thin to cross.
+  line(context, bars, field, y, color, dash, breaks) {
+    const { slotWidth, xOfSlot, length } = this.layout;
+    const path = new Path2D();
     let previous = null;
     for (const bar of bars) {
       const value = bar[field];
@@ -477,18 +587,30 @@ export class PriceChart {
       }
       const x = xOfSlot(bar[0] / length);
       if (previous && !breaks(bar, previous)) {
-        context.lineTo(x, y(value));
+        path.lineTo(x, y(value));
       } else {
-        context.moveTo(x, y(value));
+        path.moveTo(x, y(value));
       }
       previous = bar;
     }
-    context.stroke();
+    const thin = slotWidth < 4;
+    context.save();
+    context.lineJoin = 'round';
+    if (!thin) {
+      context.strokeStyle = faded(palette.surface, 0.6);
+      context.lineWidth = 5;
+      context.stroke(path);
+    }
+    context.strokeStyle = color;
+    context.lineWidth = thin ? 1.25 : 2;
+    context.setLineDash(thin ? [] : dash);
+    context.stroke(path);
     context.restore();
   }
 
   // Each day's opening and closing auctions shaded amber, and the close grey, labelled when there is room.
-  drawSessions(context, config, firstSlot, lastSlot, length, xOfTime, plot, bottom) {
+  drawSessions(context, config) {
+    const { plot, top, bottom, firstSlot, lastSlot, xOfTime, length } = this.layout;
     const { dayLength, opening, continuous, closing } = config;
     const from = Math.max(0, firstSlot * length);
     const to = (lastSlot + 1 + RIGHT_PAD) * length;
@@ -508,17 +630,17 @@ export class PriceChart {
         // Narrow bands fade, so that a zoomed-out chart isn't striped with them.
         context.fillStyle = auction ? palette.auctionSoft : palette.hover;
         context.globalAlpha = (auction ? 0.55 : 1) * Math.min(1, (right - left) / 10);
-        context.fillRect(left, TOP - 16, right - left, bottom - TOP + 16);
+        context.fillRect(left, top - 16, right - left, bottom - top + 16);
         context.globalAlpha = 1;
         // The short label may spill past a narrow band, if it overprints no other label.
-        context.font = font(9.5, 700);
+        context.font = font(10, 700);
         const label = context.measureText(long).width + 10 <= right - left ? long : right - left >= 6 ? short : '';
         const half = context.measureText(label).width / 2;
         const center = Math.min(plot - half - 2, Math.max(half + 2, (left + right) / 2));
         if (label && center - half > labelEnd + 6) {
           context.fillStyle = auction ? palette.auction : palette.muted;
           context.textAlign = 'center';
-          context.fillText(label, center, TOP - 6);
+          context.fillText(label, center, top - 5);
           context.textAlign = 'left';
           labelEnd = center + half;
         }
@@ -526,48 +648,55 @@ export class PriceChart {
     }
   }
 
-  drawTimeAxis(context, config, firstSlot, lastSlot, length, xOfTime, plot, bottom, height) {
+  // Leaves out the labels around `taken`, where the time under the pointer goes.
+  drawTimeAxis(context, config, taken = null) {
+    const { plot, top, bottom, firstSlot, lastSlot, slotWidth, xOfTime, length } = this.layout;
     const span = (lastSlot - firstSlot + 1) * this.timeframe;
     const step = TIME_STEPS.find((seconds) => (seconds / span) * plot >= 76) ?? TIME_STEPS.at(-1);
     const stepLength = step * 1e9;
     const from = Math.max(0, firstSlot * length);
     const to = (lastSlot + 1) * length;
+    const baseline = bottom + 17;
+    const free = (x) => taken === null || Math.abs(x - taken) > 48;
     // Day boundaries first, while they are far enough apart to label.
     const days = [];
-    if ((config.dayLength / length) * this.layout.slotWidth >= 70) {
+    context.textAlign = 'center';
+    if ((config.dayLength / length) * slotWidth >= 70) {
       for (let day = Math.ceil(from / config.dayLength) * config.dayLength; day <= to; day += config.dayLength) {
         const x = xOfTime(day);
         if (x >= 24 && x <= plot - 24) {
           days.push(x);
           context.strokeStyle = palette.borderStrong;
           context.beginPath();
-          context.moveTo(crisp(x), TOP - 16);
+          context.moveTo(crisp(x), top - 16);
           context.lineTo(crisp(x), bottom);
           context.stroke();
-          context.font = font(10.5, 700);
-          context.fillStyle = palette.text2;
-          context.textAlign = 'center';
-          context.fillText(`Day ${Math.floor(day / config.dayLength) + 1}`, x, height - 8);
+          context.font = font(11.5, 700);
+          context.fillStyle = palette.text;
+          if (free(x)) {
+            context.fillText(`Day ${Math.floor(day / config.dayLength) + 1}`, x, baseline);
+          }
         }
       }
     }
-    context.font = font(10.5);
-    context.textAlign = 'center';
+    context.font = font(11.5);
+    context.strokeStyle = palette.grid;
+    context.fillStyle = palette.text2;
     for (let time = Math.ceil(from / stepLength) * stepLength; time <= to; time += stepLength) {
       const x = xOfTime(time);
       if (x < 24 || x > plot - 24 || days.some((day) => Math.abs(day - x) < 48)) {
         continue;
       }
-      context.strokeStyle = palette.grid;
       context.beginPath();
-      context.moveTo(crisp(x), TOP);
+      context.moveTo(crisp(x), top);
       context.lineTo(crisp(x), bottom);
       context.stroke();
-      context.fillStyle = palette.muted;
-      context.fillText(timeLabel(time, config.dayLength, step), x, height - 8);
+      if (free(x)) {
+        context.fillText(timeLabel(time, config.dayLength, step), x, baseline);
+      }
     }
     context.textAlign = 'left';
-    context.strokeStyle = palette.border;
+    context.strokeStyle = palette.borderStrong;
     context.beginPath();
     context.moveTo(0, crisp(bottom));
     context.lineTo(plot, crisp(bottom));
@@ -576,7 +705,8 @@ export class PriceChart {
 
   // Amber diamonds at each auction's single price, labelled with its volume when an evening's close and the next
   // morning's open are far enough apart to read, and the label overprints no other.
-  drawCrosses(context, crosses, config, firstSlot, lastSlot, length, xOfSlot, y, plot) {
+  drawCrosses(context, crosses, config, y) {
+    const { plot, top, firstSlot, lastSlot, slotWidth, xOfSlot, length } = this.layout;
     const placed = [];
     for (const [time, crossPrice, volume] of crosses) {
       const slot = Math.floor(time / length);
@@ -584,37 +714,39 @@ export class PriceChart {
         continue;
       }
       const x = xOfSlot(slot);
-      const top = y(crossPrice);
-      context.fillStyle = palette.auction;
+      const at = y(crossPrice);
+      context.fillStyle = palette.auctionFill;
       context.strokeStyle = palette.surface;
       context.lineWidth = 2;
       context.beginPath();
-      context.moveTo(x, top - 6);
-      context.lineTo(x + 6, top);
-      context.lineTo(x, top + 6);
-      context.lineTo(x - 6, top);
+      context.moveTo(x, at - 6);
+      context.lineTo(x + 6, at);
+      context.lineTo(x, at + 6);
+      context.lineTo(x - 6, at);
       context.closePath();
       context.stroke();
       context.fill();
       context.lineWidth = 1;
-      if (((config.closed + config.opening) / length) * this.layout.slotWidth >= 40) {
+      if (((config.closed + config.opening) / length) * slotWidth >= 40) {
         const opening = time % config.dayLength === config.opening;
         const label = `${opening ? 'Open' : 'Close'} ${compact(volume)}`;
-        context.font = font(10, 650);
-        const width = context.measureText(label).width + 10;
+        context.font = font(11, 650);
+        const width = context.measureText(label).width + 12;
         const left = Math.min(plot - width - 2, Math.max(2, x - width / 2));
         // Above the marker, unless that would run into the session labels at the top.
-        const labelTop = top - 25 < TOP ? top + 10 : top - 25;
-        const box = { left, right: left + width, top: labelTop, bottom: labelTop + 15 };
+        const labelTop = at - 28 < top ? at + 11 : at - 28;
+        const box = { left, right: left + width, top: labelTop, bottom: labelTop + 17 };
         if (placed.every((other) => box.right + 4 < other.left || box.left - 4 > other.right ||
           box.bottom + 2 < other.top || box.top - 2 > other.bottom)) {
           placed.push(box);
-          context.fillStyle = palette.auctionSoft;
           context.beginPath();
-          context.roundRect(left, box.top, width, 15, 4);
+          context.roundRect(left, box.top, width, 17, 5);
+          context.fillStyle = palette.surface;
+          context.fill();
+          context.fillStyle = palette.auctionSoft;
           context.fill();
           context.fillStyle = palette.auction;
-          context.fillText(label, left + 5, box.top + 11);
+          context.fillText(label, left + 6, box.top + 12.5);
         }
       }
     }
@@ -633,11 +765,25 @@ export class PriceChart {
     const reference = previous ? previous[4] : bar?.[1];
     const change = bar ? bar[4] - reference : 0;
     text(fields.change, bar ? `${change >= 0 ? '+' : '−'}${price(Math.abs(change))} (${change >= 0 ? '+' : '−'}${Math.abs((100 * change) / reference).toFixed(2)}%)` : '');
-    fields.change.className = change > 0 ? 'up' : change < 0 ? 'down' : '';
+    fields.change.className = `legend-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`;
     text(fields.fair, price(bar?.[6] ?? view.fair));
     const vwap = bar ? bar[7] : view.vwap;
     text(fields.vwap, vwap === null || vwap === undefined ? '–' : (vwap / 100).toFixed(2));
   }
+}
+
+// The visitor's fills summed by candle and side, newest candle first.
+function fillsBySlot(fills, length) {
+  const groups = new Map();
+  for (const [, time, , , side, fillPrice, quantity] of fills) {
+    const slot = Math.floor(time / length);
+    const key = `${slot}${side}`;
+    const group = groups.get(key) ?? { slot, side, shares: 0, cost: 0 };
+    group.shares += quantity;
+    group.cost += quantity * fillPrice;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.slot - a.slot);
 }
 
 // A time on the axis: the day where a day starts, and otherwise the time of day, to the precision the step needs.

@@ -1,6 +1,6 @@
 // The command line: the engine's own interpreter, one session kept from command to command. The examples are the
 // golden scenarios CI checks byte for byte, replayed as if typed. js/highlight.js colors what the interpreter prints.
-import { $, element } from './dom.js';
+import { $, calm, element, icon } from './dom.js';
 import { Highlighter, command, syntax } from './highlight.js';
 import { toast } from './toast.js';
 
@@ -11,7 +11,7 @@ const EXAMPLES = [
   ['stops', 'Stop orders', 'Stops fire once a trade reaches them.'],
   ['amend_priority', 'Amending', 'A smaller size keeps its place in line.'],
   ['auction', 'Call auction', 'Orders collect, then cross at one price.'],
-  ['self_trade_prevention', 'Self-trade prevention', "An owner's orders never meet each other."],
+  ['self_trade_prevention', 'Self-trade prevention', 'An owner’s orders never meet each other.'],
   ['errors', 'Validation', 'Bad requests are rejected, with reasons.'],
 ];
 
@@ -147,13 +147,13 @@ export function startTerminal(tradematch) {
       } else if (found.length > 1) {
         showHint(found);
       } else {
-        hint.replaceChildren(paint([[`${tokens[0]} isn't a command: `, 'warn'], ['help', 'keyword'],
+        hint.replaceChildren(paint([[`${tokens[0]} isn’t a command: `, 'warn'], ['help', 'keyword'],
           [' lists them all', 'dim']], 'hint-text'));
       }
     } else if (COMMANDS[name]) {
       showUsage(ORDER_COMMANDS.has(name) && tokens.length >= 4 ? OPTIONS : COMMANDS[name]);
     } else {
-      hint.replaceChildren(paint([[`${tokens[0]} isn't a command: `, 'warn'], ['help', 'keyword'],
+      hint.replaceChildren(paint([[`${tokens[0]} isn’t a command: `, 'warn'], ['help', 'keyword'],
         [' lists them all', 'dim']], 'hint-text'));
     }
   }
@@ -261,7 +261,7 @@ export function startTerminal(tradematch) {
       await navigator.clipboard.writeText(output.textContent);
       toast('Copied the session', 'success');
     } catch {
-      toast("Couldn't reach the clipboard", 'error');
+      toast('Couldn’t reach the clipboard: select the text and copy it instead', 'error', 4000);
     }
   });
 
@@ -321,7 +321,7 @@ export function startTerminal(tradematch) {
       return;
     }
     if (script === null) {
-      toast("Couldn't load the example", 'error');
+      toast('Couldn’t load the example: reload the page to try again', 'error', 4000);
       return;
     }
     session.delete();
@@ -330,7 +330,7 @@ export function startTerminal(tradematch) {
     output.replaceChildren();
     const lines = script.trimEnd().split('\n');
     const total = lines.filter(isCommand).length;
-    playing = { card, fast: false };
+    playing = { card, fast: calm() };  // with less motion, commands appear whole rather than being typed out
     card.classList.remove('played');
     card.classList.add('running');
     card.style.setProperty('--progress', '0');
@@ -373,7 +373,7 @@ export function startTerminal(tradematch) {
   for (const [name, title, description] of EXAMPLES) {
     const card = element('button', 'example', `
       <span class="example-head"><span class="example-title"></span>
-        <span class="example-state"><svg class="icon play"><use href="#i-play"/></svg><svg class="icon done"><use href="#i-check"/></svg><span class="bars"><i></i><i></i><i></i></span></span></span>
+        <span class="example-state">${icon('play', 'play')}${icon('check', 'done')}<span class="bars"><i></i><i></i><i></i></span></span></span>
       <span class="example-text"></span>
       <span class="example-meta">&nbsp;</span>
       <span class="example-progress"></span>`);

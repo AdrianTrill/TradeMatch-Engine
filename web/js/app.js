@@ -4,7 +4,7 @@ import createTradeMatch from '../tradematch.js';
 import { BookView, GROUPINGS } from './book.js';
 import { PriceChart, TIMEFRAMES } from './chart.js';
 import { DepthChart } from './depth.js';
-import { $, element, text } from './dom.js';
+import { $, arrowKeys, byFinger, element, icon, mark, text } from './dom.js';
 import { grouped, price } from './format.js';
 import { Quote, Session, Tickers } from './header.js';
 import { CandleHistory } from './history.js';
@@ -26,30 +26,96 @@ let tradematch;
 try {
   tradematch = await createTradeMatch();
 } catch (error) {
-  $('#loading p').textContent = `The engine couldn't start in this browser: ${error}`;
+  $('#loading p').textContent = `The engine couldn’t start: ${error}. Reload the page, or try a current version of`
+    + ' Chrome, Edge, Firefox, or Safari.';
   $('#loading').classList.add('error');
   throw error;
 }
 $('#loading').remove();
-$('#market').hidden = false;
 
 const terminal = startTerminal(tradematch);
 
+// The page's address ------------------------------------------------------------------------------------------------
+
+const TITLES = { market: 'TradeMatch Engine · live in your browser', terminal: 'Command line · TradeMatch Engine' };
+const viewTabs = [...document.querySelectorAll('.view-tab')];
+
+const timeframeName = (seconds) => (seconds === 60 ? '1m' : `${seconds}s`);
+
+// Keeps what the page shows in its address, where null stands for the default, so that a reload, a bookmark, or a
+// shared link comes back to it. A new view is a step the Back button undoes; other changes aren't.
+function remember(changes, { step = false } = {}) {
+  const url = new URL(window.location.href);
+  const put = (address, values) => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === null) {
+        address.searchParams.delete(name);
+      } else {
+        address.searchParams.set(name, value);
+      }
+    }
+    return address.href;
+  };
+  window.history[step ? 'pushState' : 'replaceState'](null, '', put(url, changes));
+  for (const tab of viewTabs) {
+    tab.href = put(new URL(url), { view: tab.dataset.view === 'market' ? null : tab.dataset.view });
+  }
+}
+
 function showView(name) {
-  for (const tab of document.querySelectorAll('.view-tab')) {
-    tab.classList.toggle('active', tab.dataset.view === name);
+  for (const tab of viewTabs) {
+    const active = tab.dataset.view === name;
+    tab.classList.toggle('active', active);
+    if (active) {
+      tab.setAttribute('aria-current', 'page');
+    } else {
+      tab.removeAttribute('aria-current');
+    }
   }
   for (const view of document.querySelectorAll('.view')) {
     view.hidden = view.id !== name;
   }
-  if (name === 'terminal') {
+  document.title = TITLES[name];
+}
+
+function openView(name) {
+  if ($(`#${name}`).hidden) {
+    showView(name);
+    remember({ view: name === 'market' ? null : name }, { step: true });
+  }
+  // The command line is there to be typed into, but on a phone the focus would raise the keyboard over it.
+  if (name === 'terminal' && !byFinger()) {
     terminal.focus();
   }
 }
 
-for (const tab of document.querySelectorAll('.view-tab')) {
-  tab.addEventListener('click', () => showView(tab.dataset.view));
+const asked = (name) => new URLSearchParams(window.location.search).get(name);
+const showAskedView = () => showView(asked('view') === 'terminal' ? 'terminal' : 'market');
+
+// Shows what the address asks for: a view, a stock, and a timeframe.
+function readAddress() {
+  showAskedView();
+  selectSymbol(Math.max(0, market.symbols.indexOf(asked('symbol'))));
+  setTimeframe(TIMEFRAMES.find((seconds) => timeframeName(seconds) === asked('candles')) ?? TIMEFRAMES[0]);
 }
+
+for (const tab of viewTabs) {
+  tab.addEventListener('click', (event) => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();  // with one of those keys, the link opens in a tab or window of its own
+      openView(tab.dataset.view);
+    }
+  });
+}
+window.addEventListener('popstate', () => {
+  readAddress();
+  remember({ seed: market.seed });  // the market running, whichever one that step of the history was in
+});
+$('.skip-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  $('.view:not([hidden])').focus();
+});
+showAskedView();
 
 // The live market --------------------------------------------------------------------------------------------------
 
@@ -67,8 +133,8 @@ const market = {
   histories: [],  // each symbol's candles
 };
 
-const chart = new PriceChart($('#candles'), $('#legend'), $('#live'));
-const tickers = new Tickers($('#tickers'), (index) => selectSymbol(index));
+const chart = new PriceChart($('#candles'), $('#legend'), $('#live'), $('#chart-tools'));
+const tickers = new Tickers($('#tickers'), $('#workspace'), (index) => selectSymbol(index));
 const quote = new Quote($('#quote').parentElement);
 const session = new Session($('#session'));
 const depth = new DepthChart($('#depth'));
@@ -92,7 +158,7 @@ function announceOrder(request, result) {
   if (!result.accepted) {
     toast(`Order rejected: ${result.message}`, 'error', 4000);
   } else if (result.queued) {
-    toast(`Your ${describe(request, symbol)} waits for the auction's uncross`);
+    toast(`Your ${describe(request, symbol)} waits for the auction’s uncross`);
   } else if (result.pending) {
     toast(`Your ${describe(request, symbol)} waits for its stop at ${price(request.stop)}`);
   } else if (result.rested) {
@@ -108,13 +174,13 @@ function cancelOrder(id) {
     return;
   }
   const result = JSON.parse(market.instance.cancel(id));
-  toast(result.cancelled ? `Cancelled ${grouped(result.quantity)} shares` : `Couldn't cancel: ${result.message}`,
+  toast(result.cancelled ? `Cancelled ${grouped(result.quantity)} shares` : `Couldn’t cancel: ${result.message}`,
     result.cancelled ? 'info' : 'error');
 }
 
 function moveOrder(id, target, remaining) {
   const result = JSON.parse(market.instance.amend(id, target, remaining));
-  toast(result.replaced ? `Moved your order to ${price(target)}` : `Couldn't move the order: ${result.message}`,
+  toast(result.replaced ? `Moved your order to ${price(target)}` : `Couldn’t move the order: ${result.message}`,
     result.replaced ? 'info' : 'error');
 }
 
@@ -128,9 +194,9 @@ function closePosition(symbol) {
     tif: 'IOC', postOnly: false, display: 0 };
   const result = JSON.parse(market.instance.submit(symbol, request));
   if (!result.accepted) {
-    toast(`Couldn't close the position: ${result.message}`, 'error');
+    toast(`Couldn’t close the position: ${result.message}`, 'error');
   } else if (result.queued) {
-    toast(`Closing ${market.symbols[symbol]} at the auction's uncross`);
+    toast(`Closing ${market.symbols[symbol]} at the auction’s uncross`);
   }
 }
 
@@ -141,6 +207,7 @@ function newMarket(seed, skip = 0) {
   market.instance = new tradematch.LiveMarket(seed);
   market.instance.step(Math.round(skip / STEP_SECONDS));
   market.seed = seed;
+  market.symbols = JSON.parse(market.instance.snapshot(0, 1, Infinity)).symbols;
   quote.reset();
   book.reset();
   tape.reset();
@@ -157,37 +224,64 @@ function newMarket(seed, skip = 0) {
   };
   chart.goLive();
   text($('#seed'), seed);
-  const url = new URL(window.location.href);
-  url.searchParams.set('seed', seed);
-  url.searchParams.delete('skip');
-  window.history.replaceState(null, '', url);
+  remember({ seed, skip: null });
 }
 
-// Times a burst of requests on a market of its own: long enough for the browser's coarse clock, which a single
-// frame's work is not.
-function measureSpeed() {
+// Asks before leaving a market where the visitor still has something at stake.
+function confirmLeaving() {
+  const { orders, positions } = account.atStake;
+  if (orders + positions === 0) {
+    return Promise.resolve(true);
+  }
+  const count = (number, name) => (number === 0 ? [] : [`${number} ${name}${number === 1 ? '' : 's'}`]);
+  const stake = [...count(orders, 'open order'), ...count(positions, 'open position')].join(' and ');
+  text($('#leave-text'), `You have ${stake} here, which the new market starts without.`);
+  const dialog = $('#leave');
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'leave'), { once: true });
+  });
+}
+$('#leave').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) {
+    event.currentTarget.close();  // a click outside the question is a no
+  }
+});
+
+// Times the engine on a market of its own, a slice of work a frame, so that the page never freezes for it. Together
+// the slices are long enough for the browser's coarse clock, which a single one is not.
+async function measureSpeed() {
   const button = $('#rate');
+  if (button.disabled) {
+    return;
+  }
+  button.disabled = true;
   button.textContent = 'measuring…';
-  setTimeout(() => {
-    const bench = new tradematch.LiveMarket(7);
-    bench.step(1_000);
-    const before = JSON.parse(bench.snapshot(0, 1, Infinity)).requests;
+  const bench = new tradematch.LiveMarket(7);
+  bench.step(1_000);
+  const requests = () => JSON.parse(bench.snapshot(0, 1, Infinity)).requests;
+  const before = requests();
+  let elapsed = 0;
+  for (let slice = 0; slice < 25; slice += 1) {
+    await new Promise(requestAnimationFrame);
     const started = performance.now();
-    bench.step(20_000);
-    const elapsed = performance.now() - started;
-    const requests = JSON.parse(bench.snapshot(0, 1, Infinity)).requests - before;
-    bench.delete();
-    const rate = requests / (elapsed / 1000);
-    if (!Number.isFinite(rate)) {
-      button.textContent = '–';  // a clock that didn't move, as in a headless browser's virtual time
-    } else {
-      button.textContent = rate >= 1e6 ? `${(rate / 1e6).toFixed(1)} million` : grouped(rate);
-    }
-  }, 50);
+    bench.step(800);
+    elapsed += performance.now() - started;
+  }
+  const rate = (requests() - before) / (elapsed / 1000);
+  bench.delete();
+  if (!Number.isFinite(rate)) {
+    button.textContent = '–';  // a clock that didn't move, as in a headless browser's virtual time
+  } else {
+    button.textContent = rate >= 1e6 ? `${(rate / 1e6).toFixed(1)}\u00a0million` : grouped(rate);
+  }
+  button.disabled = false;
 }
 
 function selectSymbol(index) {
   market.symbol = index;
+  remember({ symbol: index === 0 ? null : market.symbols[index] });
   quote.reset();
   chart.reset();
   book.reset();
@@ -206,27 +300,30 @@ function renderAuction(view) {
   status.hidden = !auction;
   $('#chart-hint').hidden = auction;
   $('#depth-note').textContent = auction && view.auction
-    ? 'Buyers and sellers by price: the uncross is where they cross'
+    ? 'The uncross is where they cross'
     : 'Cumulative size by price';
   if (!auction) {
     return;
   }
-  const kind = view.phase === 'OPENING AUCTION' ? 'Opening' : 'Closing';
   if (!view.auction) {
-    text(status, `${kind} auction · no orders cross yet`);
+    text(status, 'No orders cross yet');
     return;
   }
   const { price: uncross, matched, buy_surplus: buys, sell_surplus: sells } = view.auction;
   const imbalance = buys > sells ? `${grouped(buys - sells)} more to buy` : sells > buys
     ? `${grouped(sells - buys)} more to sell` : 'balanced';
-  text(status, `${kind} auction · would trade ${grouped(matched)} at ${price(uncross)} · ${imbalance}`);
+  text(status, `Would trade ${grouped(matched)} at ${price(uncross)} · ${imbalance}`);
 }
 
 function render(view, candles) {
-  market.symbols = view.symbols;
   const daySeconds = market.config.dayLength / 1e9;
-  account.update(view, view.symbols, daySeconds);
+  account.update(view, view.symbols);
   const overlay = account.overlay(market.symbol);
+  // The canvases come first: setting a font on one makes the browser catch up with every change to the page so far,
+  // which at the start of a frame is none.
+  depth.draw(view, overlay.orders);
+  chart.draw({ view, history: candles, config: market.config, overlay });
+  account.render(view.symbols, daySeconds);
   ticket.update(view, market.symbol);
   tickers.update(view.watch, market.symbol);
   quote.update(view.watch[market.symbol]);
@@ -238,8 +335,6 @@ function render(view, candles) {
   text($('#auctions'), grouped(view.auctions));
   text($('#resting'), grouped(view.orders));
 
-  chart.draw({ view, history: candles, config: market.config, overlay });
-  depth.draw(view);
   book.update(view, overlay.orders);
   tape.update(view, daySeconds);
 }
@@ -271,8 +366,9 @@ function redraw() {
 
 function setRunning(running) {
   market.running = running;
+  document.documentElement.classList.toggle('paused', !running);  // stills the lights that say the market is live
   const play = $('#play');
-  play.innerHTML = `<svg class="icon"><use href="#i-${running ? 'pause' : 'play'}"/></svg>`;
+  play.innerHTML = icon(running ? 'pause' : 'play');
   play.title = running ? 'Pause (space)' : 'Resume (space)';
   play.setAttribute('aria-label', running ? 'Pause' : 'Resume');
   $('#engine-dot').className = `dot ${running ? 'running' : 'paused'}`;
@@ -287,14 +383,22 @@ function setSpeed(speed) {
   check($('#speed'), speed);
 }
 
-// A drop-down menu of choices under a button, closed by a choice, a click elsewhere, or Escape.
+// A drop-down menu of choices under a button. It opens on the current choice, and the arrow keys move through it. A
+// choice or Escape gives the focus back to the button; Tab and a click elsewhere just close it.
 function dropdown(button, menu, choices, choose) {
-  const toggle = (open) => {
+  const toggle = (open, focus = true) => {
+    if (menu.hidden !== open) {
+      return;
+    }
     menu.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
+    if (focus) {
+      (open ? $('[aria-checked="true"]', menu) : button).focus();
+    }
   };
   for (const [value, label, note] of choices) {
     const item = element('button', 'menu-item', `<span>${label}</span><span class="menu-note">${note}</span>`);
+    item.type = 'button';
     item.dataset.value = value;
     item.setAttribute('role', 'menuitemradio');
     item.addEventListener('click', () => {
@@ -303,30 +407,32 @@ function dropdown(button, menu, choices, choose) {
     });
     menu.append(item);
   }
-  button.addEventListener('click', (event) => {
-    event.stopPropagation();
-    toggle(menu.hidden);
-  });
-  document.addEventListener('click', (event) => {
-    if (!menu.hidden && !menu.contains(event.target)) {
-      toggle(false);
+  arrowKeys(menu, '.menu-item', { choose: false });
+  button.addEventListener('click', () => toggle(menu.hidden));
+  button.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      toggle(true);
     }
   });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      toggle(false);
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      toggle(false, event.key === 'Escape');
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (!button.contains(event.target) && !menu.contains(event.target)) {
+      toggle(false, false);
     }
   });
 }
 
 function check(menu, value) {
-  for (const item of menu.children) {
-    item.setAttribute('aria-checked', String(Number(item.dataset.value) === value));
-  }
+  mark(menu.children, [...menu.children].find((item) => Number(item.dataset.value) === value));
 }
 
 dropdown($('#speed-button'), $('#speed'),
-  SPEEDS.map((speed) => [speed, speedName(speed), speed === 1 ? 'real time' : `${speed} s a second`]), setSpeed);
+  SPEEDS.map((speed) => [speed, speedName(speed), speed === 1 ? 'real time' : `${speed}\u00a0s a second`]), setSpeed);
 dropdown($('#grouping-button'), $('#grouping'),
   GROUPINGS.map((ticks) => [ticks, price(ticks), ticks === 1 ? 'every price' : `${ticks} ticks a row`]), (ticks) => {
     book.setGrouping(ticks);
@@ -335,23 +441,31 @@ dropdown($('#grouping-button'), $('#grouping'),
   });
 check($('#grouping'), 1);
 
-for (const seconds of TIMEFRAMES) {
-  const button = element('button');
-  button.textContent = seconds === 60 ? '1m' : `${seconds}s`;
-  button.setAttribute('role', 'radio');
-  button.setAttribute('aria-checked', String(seconds === 1));
-  button.title = `${seconds === 60 ? 'One-minute' : `${seconds}-second`} candles`;
-  button.addEventListener('click', () => {
-    chart.setTimeframe(seconds);
-    for (const other of $('#timeframes').children) {
-      other.setAttribute('aria-checked', String(other === button));
-    }
-  });
-  $('#timeframes').append(button);
+function setTimeframe(seconds) {
+  chart.setTimeframe(seconds);
+  const buttons = [...$('#timeframes').children];
+  mark(buttons, buttons.find((button) => Number(button.dataset.seconds) === seconds));
+  remember({ candles: seconds === TIMEFRAMES[0] ? null : timeframeName(seconds) });
 }
 
+for (const seconds of TIMEFRAMES) {
+  const button = element('button');
+  button.type = 'button';
+  button.textContent = timeframeName(seconds);
+  button.dataset.seconds = seconds;
+  button.setAttribute('role', 'radio');
+  button.title = `${seconds === 60 ? 'One-minute' : `${seconds}-second`} candles`;
+  button.addEventListener('click', () => setTimeframe(seconds));
+  $('#timeframes').append(button);
+}
+arrowKeys($('#timeframes'), 'button');
+
 $('#play').addEventListener('click', () => setRunning(!market.running));
-$('#reseed').addEventListener('click', () => newMarket(Math.floor(Math.random() * 1_000_000)));
+$('#reseed').addEventListener('click', async () => {
+  if (await confirmLeaving()) {
+    newMarket(Math.floor(Math.random() * 1_000_000));
+  }
+});
 $('#share').addEventListener('click', async () => {
   const url = new URL(window.location.href);
   const view = JSON.parse(market.instance.snapshot(0, 1, Infinity));
@@ -394,17 +508,17 @@ startShortcuts({
   },
   anywhere: {
     t: toggleTheme,
-    m: () => showView('market'),
-    c: () => showView('terminal'),
+    m: () => openView('market'),
+    c: () => openView('terminal'),
   },
   marketShown: () => !$('#market').hidden,
 });
 
 {
-  const parameters = new URLSearchParams(window.location.search);
-  const seed = Number.parseInt(parameters.get('seed') ?? '', 10);
-  const skip = Number(parameters.get('skip') ?? 60);
+  const seed = Number.parseInt(asked('seed') ?? '', 10);
+  const skip = Number(asked('skip') ?? 60);
   newMarket(Number.isSafeInteger(seed) && seed >= 0 ? seed : 42, Number.isFinite(skip) ? Math.min(Math.max(skip, 0), 3600) : 0);
+  readAddress();
 }
 setSpeed(2);
 setRunning(true);

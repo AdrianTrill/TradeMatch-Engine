@@ -8,6 +8,7 @@ const LIST = [
   ['− +', 'Slow down or speed up'],
   ['B S', 'Buy or sell on the ticket'],
   ['L', 'Back to the live chart'],
+  ['← → ↑ ↓', 'Move and zoom the chart, once it has the focus'],
   ['T', 'Light or dark theme'],
   ['M C', 'The market or the command line'],
   ['?', 'This list'],
@@ -47,14 +48,15 @@ export function startShortcuts({ market, anywhere, marketShown }) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) {
       return;
     }
-    if (event.key === '?') {
+    const open = $('dialog[open]');
+    if (event.key === '?' && (!open || open === dialog)) {
       event.preventDefault();
       toggle();
       return;
     }
-    // Space on a focused control presses it; elsewhere it pauses the market.
-    if (dialog.open || (event.key === ' ' && event.target instanceof Element
-      && event.target.closest('button, a, [tabindex]'))) {
+    // Space presses a focused control and scrolls a focused list; elsewhere it pauses the market.
+    if (open || (event.key === ' ' && event.target instanceof Element
+      && event.target.closest('button, a, .account-table, #output'))) {
       return;
     }
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;

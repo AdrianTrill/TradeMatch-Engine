@@ -1,18 +1,11 @@
-// Brief notifications in the corner of the page.
-import { element } from './dom.js';
-
-let stack;
+// Brief notifications in the corner of the page. Their container is in the page from the start, since a screen reader
+// only announces what is added to a live region it already knows.
+import { $, element } from './dom.js';
 
 export function toast(message, kind = 'info', duration = 2800) {
-  if (!stack) {
-    stack = element('div', 'toasts');
-    stack.setAttribute('role', 'status');
-    stack.setAttribute('aria-live', 'polite');
-    document.body.append(stack);
-  }
   const item = element('div', `toast ${kind}`);
   item.textContent = message;
-  stack.append(item);
+  $('#toasts').append(item);
   requestAnimationFrame(() => item.classList.add('shown'));
   setTimeout(() => {
     item.classList.remove('shown');

@@ -1,15 +1,14 @@
 // The trade tape, newest first. Each print slides in as it happens, large prints stand out with a bar sized to the
 // trade, and an auction's uncross is one amber print however many orders it filled.
-import { element, text } from './dom.js';
+import { element, rowHeight, sizeOf, text } from './dom.js';
 import { clock, grouped, price } from './format.js';
-
-const ROW = 20;  // the height of a print, --row in style.css
 
 export class TapeView {
   constructor(list, rate) {
     this.list = list;
     this.rate = rate;
     this.newest = null;  // the ID of the newest print shown
+    this.row = rowHeight();
   }
 
   // A new symbol or market: the next prints fill the tape without animating.
@@ -20,7 +19,7 @@ export class TapeView {
 
   update(view, daySeconds) {
     const prints = view.trades;
-    const capacity = Math.max(1, Math.floor(this.list.clientHeight / ROW));
+    const capacity = Math.max(1, Math.floor(sizeOf(this.list).height / this.row));
     const continuous = prints.filter((print) => print[4] !== 'X');
     const sizes = continuous.map((print) => print[3]).sort((a, b) => a - b);
     const big = Math.max(1_000, 4 * (sizes[sizes.length >> 1] ?? 0));
@@ -29,7 +28,7 @@ export class TapeView {
     // A few new prints arrive with a tint; a burst of them, as at high speed, would only tint the whole tape.
     const animate = this.newest !== null && fresh.length <= 3;
     for (const print of fresh) {
-      this.list.prepend(this.row(print, daySeconds, big, largest, animate));
+      this.list.prepend(this.print(print, daySeconds, big, largest, animate));
     }
     if (fresh.length > 0) {
       this.newest = fresh.at(-1)[0];
@@ -45,7 +44,7 @@ export class TapeView {
     text(this.rate, count === 0 ? 'Quiet' : `${count}${covered ? '' : '+'} trades/s`);
   }
 
-  row([id, time, tradePrice, size, aggressor, fills, mine], daySeconds, big, largest, animate) {
+  print([id, time, tradePrice, size, aggressor, fills, mine], daySeconds, big, largest, animate) {
     const row = element('li', `print ${aggressor}${animate ? ' new' : ''}${mine ? ' mine' : ''}`);
     row.dataset.id = id;
     if (aggressor === 'X') {

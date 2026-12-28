@@ -25,26 +25,29 @@
   --border-strong: rgba(148, 163, 184, 0.2);
   --text: #e8edf4;
   --text-2: #b3bdcc;
-  --muted: #718096;
-  --faint: #465166;
+  --muted: #8a97ab;
+  --faint: #566278;
   --accent: #8a90ff;
   --accent-strong: #6c72ff;
   --accent-soft: rgba(128, 136, 255, 0.14);
   --buy: #1fcf8c;
   --buy-soft: rgba(31, 207, 140, 0.13);
   --buy-strong: rgba(31, 207, 140, 0.3);
+  --buy-fill: #1fcf8c;
   --sell: #ff5470;
   --sell-soft: rgba(255, 84, 112, 0.13);
   --sell-strong: rgba(255, 84, 112, 0.3);
+  --sell-fill: #d92f4c;
   --auction: #f6b93b;
   --auction-soft: rgba(246, 185, 59, 0.14);
+  --auction-fill: #f6b93b;
   --fair: #c084fc;
   --vwap: #38bdf8;
-  --grid: rgba(148, 163, 184, 0.075);
+  --grid: rgba(148, 163, 184, 0.11);
   --crosshair: rgba(226, 232, 240, 0.4);
   --panel-sheen: rgba(255, 255, 255, 0.018);
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 14px 34px -20px rgba(0, 0, 0, 0.9);
-  --shadow-pop: 0 18px 40px -14px rgba(0, 0, 0, 0.75);
+  --shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 40px -14px rgba(0, 0, 0, 0.75);
   --shadow-chip: 0 1px 2px rgba(0, 0, 0, 0.35);
   --on-buy: #03130c;
   --on-sell: #fff;
@@ -65,26 +68,29 @@
   --border-strong: rgba(15, 23, 42, 0.16);
   --text: #0f172a;
   --text-2: #334155;
-  --muted: #64748b;
-  --faint: #a3afc0;
+  --muted: #556479;
+  --faint: #8390a3;
   --accent: #5653e8;
   --accent-strong: #4844dc;
   --accent-soft: rgba(86, 83, 232, 0.1);
-  --buy: #06855a;
-  --buy-soft: rgba(6, 133, 90, 0.1);
-  --buy-strong: rgba(6, 133, 90, 0.22);
-  --sell: #dc2645;
-  --sell-soft: rgba(220, 38, 69, 0.09);
-  --sell-strong: rgba(220, 38, 69, 0.2);
-  --auction: #a16207;
+  --buy: #047850;
+  --buy-soft: rgba(4, 120, 80, 0.1);
+  --buy-strong: rgba(4, 120, 80, 0.22);
+  --buy-fill: #047850;
+  --sell: #c91c3b;
+  --sell-soft: rgba(201, 28, 59, 0.09);
+  --sell-strong: rgba(201, 28, 59, 0.2);
+  --sell-fill: #c91c3b;
+  --auction: #925806;
   --auction-soft: rgba(202, 138, 4, 0.13);
+  --auction-fill: #ca8a04;
   --fair: #9333ea;
   --vwap: #0369a1;
-  --grid: rgba(15, 23, 42, 0.065);
+  --grid: rgba(15, 23, 42, 0.085);
   --crosshair: rgba(15, 23, 42, 0.32);
   --panel-sheen: rgba(255, 255, 255, 0);
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px -16px rgba(15, 23, 42, 0.16);
-  --shadow-pop: 0 16px 36px -12px rgba(15, 23, 42, 0.24);
+  --shadow-pop: 0 2px 6px rgba(15, 23, 42, 0.08), 0 16px 36px -12px rgba(15, 23, 42, 0.24);
   --shadow-chip: 0 1px 2px rgba(15, 23, 42, 0.12);
   --on-buy: #fff;
   --on-sell: #fff;
@@ -99,6 +105,19 @@ html,
 body {
   height: 100%;
   margin: 0;
+}
+
+html {
+  scroll-padding-top: calc(66px + env(safe-area-inset-top));  /* clear of the sticky top bar */
+  -webkit-tap-highlight-color: var(--accent-soft);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
 }
 
 body {
@@ -124,9 +143,57 @@ button {
   cursor: pointer;
 }
 
+a,
+button,
+input,
+label {
+  touch-action: manipulation;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Boxes that clip what overflows them would cut the ring off, so there it is drawn inside. */
+main:focus-visible,
+canvas:focus-visible,
+.level:focus-visible,
+.stepper button:focus-visible,
+.menu-item:focus-visible,
+.tab:focus-visible,
+.account-table:focus-visible,
+#output:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Read out, but not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 60;
+  padding: 9px 14px;
+  border-radius: 9px;
+  background: var(--accent-strong);
+  color: var(--on-accent);
+  font-weight: 650;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
 }
 
 .sprite {
@@ -149,6 +216,7 @@ button {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
 .topbar {
@@ -158,8 +226,8 @@ button {
   display: flex;
   align-items: center;
   gap: 20px;
-  height: 56px;
-  padding: 0 16px;
+  height: calc(56px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 16px 0;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   backdrop-filter: blur(14px) saturate(140%);
@@ -187,6 +255,11 @@ button {
 .wordmark span {
   color: var(--muted);
   font-weight: 500;
+  transition: color 0.15s;
+}
+
+.brand:hover .wordmark span {
+  color: var(--text);
 }
 
 .views {
@@ -210,6 +283,7 @@ button {
   background: transparent;
   color: var(--muted);
   font-weight: 600;
+  text-decoration: none;
   transition: color 0.15s, background 0.15s;
 }
 
@@ -252,22 +326,34 @@ button {
 }
 
 .pulse {
+  position: relative;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--buy);
+}
+
+.pulse::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--buy-strong);
+  content: "";
   animation: ring 2s ease-out infinite;
 }
 
 @keyframes ring {
-  0% {
-    box-shadow: 0 0 0 0 var(--buy-strong);
-  }
-
   80%,
   100% {
-    box-shadow: 0 0 0 7px transparent;
+    opacity: 0;
+    transform: scale(3);
   }
+}
+
+/* While the market is paused, nothing pretends to be live. */
+.paused .pulse::after,
+.paused .phase::before {
+  animation: none;
 }
 
 .button {
@@ -398,7 +484,7 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 22px;
+  gap: 10px 18px;
   margin: var(--gap) var(--gap) 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -447,6 +533,7 @@ button {
   grid-column: 2;
   width: 46px;
   height: 26px;
+  overflow: visible;
   color: var(--muted);
 }
 
@@ -461,14 +548,29 @@ button {
 .spark-line {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.5;
+  stroke-width: 1.75;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
+}
+
+/* Dots where the small charts end, at the value now. */
+.spark-end,
+.pnl-end {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 4.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.pnl-end {
+  stroke-width: 6.5;
 }
 
 .ticker-line {
   display: flex;
   gap: 7px;
+  min-width: 92px;  /* so that the bar holds still when the first prices arrive */
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -642,13 +744,13 @@ button {
 
 .segment i {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 0;
-  border-radius: inherit;
+  inset: 0;
+  transform: scaleX(0);
+  transform-origin: left;
 }
 
 .segment.auction i {
-  background: var(--auction);
+  background: var(--auction-fill);
 }
 
 .segment.continuous i {
@@ -773,7 +875,7 @@ button {
   grid-template-areas:
     "chart chart book ticket"
     "depth orders tape ticket";
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 292px 300px;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr) 292px 300px;
   grid-template-rows: minmax(0, 1.65fr) minmax(0, 1fr);
 }
 
@@ -855,18 +957,17 @@ button {
 /* Price chart */
 
 .segmented.compact button {
-  height: 22px;
+  height: 24px;
   min-width: 30px;
   padding: 0 7px;
   font-size: 11.5px;
 }
 
-.chart-hint {
-  margin-left: auto;
+#timeframes {
+  margin-right: auto;  /* what follows sits at the end */
 }
 
 .auction-status {
-  margin-left: auto;
   overflow: hidden;
   padding: 3px 10px;
   border-radius: 999px;
@@ -879,9 +980,46 @@ button {
   text-overflow: ellipsis;
 }
 
+.chart-tools {
+  display: flex;
+  flex: none;
+}
+
+.tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  transition: color 0.15s, background 0.15s;
+}
+
+.tool:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tool[aria-disabled="true"] {
+  background: transparent;
+  color: var(--faint);
+  cursor: default;
+}
+
+.turn-left {
+  transform: rotate(90deg);
+}
+
+.turn-right {
+  transform: rotate(-90deg);
+}
+
 .chart-body canvas {
   cursor: crosshair;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
 }
 
 .chart-body canvas.dragging {
@@ -891,7 +1029,7 @@ button {
 .chart-legend {
   position: absolute;
   top: 9px;
-  right: 80px;
+  right: 12px;
   left: 12px;
   display: flex;
   flex-direction: column;
@@ -943,10 +1081,11 @@ button {
 }
 
 .series {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 22px;
+  height: 24px;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -963,13 +1102,13 @@ button {
 }
 
 .series .swatch {
-  width: 12px;
-  height: 2px;
-  border-radius: 1px;
+  width: 14px;
+  height: 3px;
+  border-radius: 1.5px;
 }
 
 .series.fair .swatch {
-  background: repeating-linear-gradient(90deg, var(--fair) 0 4px, transparent 4px 6px);
+  background: repeating-linear-gradient(90deg, var(--fair) 0 4px, transparent 4px 5px);
 }
 
 .series.vwap .swatch {
@@ -1054,8 +1193,11 @@ button {
   display: grid;
   flex: none;
   align-items: center;
+  width: 100%;
   height: var(--row);
   padding: 0 14px;
+  border: 0;
+  background: transparent;
 }
 
 .level:hover,
@@ -1063,20 +1205,18 @@ button {
   background: var(--hover);
 }
 
-.level:has(.px:not(:empty)) {
-  cursor: pointer;
+.level:has(.px:empty) {
+  cursor: default;
 }
 
 /* Each level shades its share of the depth shown, and over that, its own size. */
 .level .bar,
 .level .depth-bar {
   position: absolute;
-  top: 1px;
-  right: 0;
-  bottom: 1px;
-  width: 0;
+  inset: 1px 0;
   border-radius: 3px 0 0 3px;
-  transition: width 0.2s var(--ease);
+  transform: translateX(100%);
+  transition: transform 0.2s var(--ease);
 }
 
 .level .depth-bar {
@@ -1223,11 +1363,11 @@ button {
 
 .imbalance-bar i {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 50%;
+  inset: 0;
   border-right: 2px solid var(--surface);
   background: var(--buy);
-  transition: width 0.3s var(--ease);
+  transform: translateX(-50%);
+  transition: transform 0.3s var(--ease);
 }
 
 .head-end {
@@ -1380,8 +1520,14 @@ button {
 }
 
 /* A new print arrives with a brief tint, short enough to stay readable on a busy tape. */
-.print.new {
+.print.new::after {
+  position: absolute;
+  inset: 0;
+  background: var(--flash);
+  opacity: 0;
+  content: "";
   animation: print-in 0.35s ease-out;
+  pointer-events: none;
 }
 
 .print.B.new {
@@ -1398,7 +1544,7 @@ button {
 
 @keyframes print-in {
   from {
-    background: var(--flash);
+    opacity: 1;
   }
 }
 
@@ -1412,9 +1558,11 @@ button {
 .ticket {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
   padding: 12px 14px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 60px;  /* clear of the button that sticks to the bottom */
 }
 
 .side-toggle {
@@ -1444,14 +1592,14 @@ button {
 }
 
 .side-button.buy[aria-checked="true"] {
-  background: var(--buy);
-  box-shadow: 0 8px 20px -10px var(--buy);
+  background: var(--buy-fill);
+  box-shadow: 0 8px 20px -10px var(--buy-fill);
   color: var(--on-buy);
 }
 
 .side-button.sell[aria-checked="true"] {
-  background: var(--sell);
-  box-shadow: 0 8px 20px -10px var(--sell);
+  background: var(--sell-fill);
+  box-shadow: 0 8px 20px -10px var(--sell-fill);
   color: var(--on-sell);
 }
 
@@ -1490,6 +1638,7 @@ button {
 }
 
 .field-label {
+  width: fit-content;
   color: var(--muted);
   font-size: 10.5px;
   font-weight: 650;
@@ -1511,6 +1660,21 @@ button {
 .stepper:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.stepper:has([aria-invalid="true"]),
+input.inline[aria-invalid="true"] {
+  border-color: var(--sell);
+}
+
+.stepper:focus-within:has([aria-invalid="true"]) {
+  box-shadow: 0 0 0 3px var(--sell-soft);
+}
+
+.field-error {
+  margin: 0;
+  color: var(--sell);
+  font-size: 12px;
 }
 
 .stepper input {
@@ -1570,21 +1734,33 @@ button {
   justify-content: space-between;
 }
 
-.field.tif.disabled {
-  opacity: 0.4;
-  pointer-events: none;
+.tif button:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
+.tif button[aria-checked="true"]:disabled {
+  background: transparent;
+  box-shadow: none;
 }
 
 .options {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 5px 16px;
+}
+
+.iceberg-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 
 .check {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-height: 24px;
   color: var(--text-2);
   font-size: 12.5px;
   cursor: pointer;
@@ -1602,7 +1778,6 @@ input.inline {
   height: 24px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  outline: 0;
   background: var(--surface-sunken);
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -1644,8 +1819,8 @@ input.inline {
   padding: 0 12px;
   border: 0;
   border-radius: 11px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--buy) 88%, white), var(--buy));
-  box-shadow: 0 12px 26px -14px var(--buy);
+  background: linear-gradient(180deg, var(--buy-fill), color-mix(in srgb, var(--buy-fill) 90%, black));
+  box-shadow: 0 12px 26px -14px var(--buy-fill);
   color: var(--on-buy);
   font-size: 14px;
   font-weight: 700;
@@ -1653,8 +1828,8 @@ input.inline {
 }
 
 .ticket[data-side="SELL"] .submit {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--sell) 88%, white), var(--sell));
-  box-shadow: 0 12px 26px -14px var(--sell);
+  background: linear-gradient(180deg, var(--sell-fill), color-mix(in srgb, var(--sell-fill) 90%, black));
+  box-shadow: 0 12px 26px -14px var(--sell-fill);
   color: var(--on-sell);
 }
 
@@ -1664,14 +1839,6 @@ input.inline {
 
 .submit:active {
   transform: translateY(1px);
-}
-
-.ticket .submit:disabled {
-  background: var(--surface-raised);
-  box-shadow: none;
-  color: var(--muted);
-  cursor: not-allowed;
-  filter: none;
 }
 
 .ticket .stop-field {
@@ -1723,8 +1890,10 @@ input.inline {
 }
 
 .pnl-chart {
-  width: 112px;
-  height: 36px;
+  flex: 1;
+  max-width: 150px;
+  height: 40px;
+  overflow: visible;
   color: var(--buy);
 }
 
@@ -1735,13 +1904,14 @@ input.inline {
 .pnl-line {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-width: 2;
   vector-effect: non-scaling-stroke;
 }
 
 .pnl-area {
   fill: currentColor;
-  opacity: 0.14;
+  opacity: 0.18;
 }
 
 .pnl-zero {
@@ -1773,7 +1943,38 @@ input.inline {
   font-variant-numeric: tabular-nums;
 }
 
-/* The visitor's orders, fills, and positions */
+/* The visitor's orders, fills, and positions. In a narrow panel some columns make way for the button ending each row. */
+
+.orders-panel {
+  container-type: inline-size;
+}
+
+@container (max-width: 540px) {
+  .account-table .spare {
+    display: none;
+  }
+}
+
+@container (max-width: 440px) {
+  .account-table .extra {
+    display: none;
+  }
+}
+
+@container (max-width: 390px) {
+  .tab {
+    padding: 0 7px;
+  }
+
+  .tab:not(.active) .count {
+    display: none;
+  }
+
+  .orders-panel .panel-head,
+  .tabs {
+    gap: 4px;
+  }
+}
 
 .tabs {
   display: flex;
@@ -1839,6 +2040,7 @@ input.inline {
 
 .account-table {
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .account-table table {
@@ -1851,7 +2053,8 @@ input.inline {
 .account-table th {
   position: sticky;
   top: 0;
-  padding: 7px 9px;
+  z-index: 1;
+  padding: 7px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
@@ -1863,9 +2066,17 @@ input.inline {
 }
 
 .account-table td {
-  padding: 6px 9px;
+  padding: 5px 7px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+}
+
+.account-table :is(th, td):first-child {
+  padding-left: 14px;
+}
+
+.account-table :is(th, td):last-child {
+  padding-right: 14px;
 }
 
 .account-table tbody tr:hover {
@@ -1896,8 +2107,8 @@ input.inline {
 }
 
 .row-action {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1944,6 +2155,7 @@ input.inline {
   padding: 20px;
   color: var(--muted);
   text-align: center;
+  text-wrap: balance;
 }
 
 /* Status bar ----------------------------------------------------------------------------------------------------- */
@@ -1953,8 +2165,8 @@ input.inline {
   flex: none;
   align-items: center;
   gap: 18px;
-  height: 32px;
-  padding: 0 16px;
+  height: calc(32px + env(safe-area-inset-bottom));
+  padding: 0 16px env(safe-area-inset-bottom);
   overflow-x: auto;
   border-top: 1px solid var(--border);
   color: var(--muted);
@@ -2000,11 +2212,12 @@ input.inline {
 }
 
 .dot.paused {
-  background: var(--auction);
+  background: var(--auction-fill);
   box-shadow: 0 0 0 3px var(--auction-soft);
 }
 
 .link {
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -2021,8 +2234,8 @@ input.inline {
 
 .toasts {
   position: fixed;
-  right: 16px;
-  bottom: 44px;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(44px + env(safe-area-inset-bottom));
   z-index: 50;
   display: flex;
   flex-direction: column-reverse;
@@ -2071,6 +2284,7 @@ input.inline {
 /* Keyboard shortcuts --------------------------------------------------------------------------------------------- */
 
 .shortcuts-link {
+  min-height: 24px;
   margin-left: 6px;
   padding: 0;
   border: 0;
@@ -2096,6 +2310,7 @@ input.inline {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-pop);
+  overscroll-behavior: contain;
 }
 
 .dialog[open] {
@@ -2125,6 +2340,40 @@ input.inline {
   margin: 0;
   font-size: 14px;
   font-weight: 650;
+}
+
+.dialog-form {
+  padding: 20px;
+}
+
+.dialog-form h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.dialog-form p {
+  margin: 0;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.button.danger {
+  border-color: transparent;
+  background: var(--sell-fill);
+  color: var(--on-sell);
+}
+
+.button.danger:hover {
+  background: color-mix(in srgb, var(--sell-fill) 88%, black);
 }
 
 .shortcut-list {
@@ -2309,11 +2558,13 @@ input.inline {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: calc(var(--progress, 0) * 100%);
+  width: 100%;
   height: 2px;
   background: linear-gradient(90deg, var(--accent-strong), var(--accent));
   opacity: 0;
-  transition: width 0.3s var(--ease), opacity 0.3s;
+  transform: scaleX(var(--progress, 0));
+  transform-origin: left;
+  transition: transform 0.3s var(--ease), opacity 0.3s;
 }
 
 .example.running .example-progress {
@@ -2334,6 +2585,10 @@ input.inline {
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.examples-note a:hover {
+  color: var(--text);
 }
 
 .console {
@@ -2429,6 +2684,7 @@ input.inline {
   margin: 0;
   padding: 14px var(--console-pad) 18px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--text-2);
   font: 12.5px/1.6 var(--font-mono);
   white-space: pre-wrap;
@@ -2595,7 +2851,7 @@ input.inline {
 }
 
 #prompt input::placeholder {
-  color: var(--faint);
+  color: var(--muted);
 }
 
 kbd {
@@ -2657,6 +2913,11 @@ kbd {
   .app {
     height: 100dvh;
   }
+
+  /* Beside the ticket, where the notifications don't cover the P&L they are about. */
+  .toasts {
+    right: calc(300px + 2 * var(--gap) + 6px);
+  }
 }
 
 @media (max-width: 1279px), (max-height: 679px) {
@@ -2682,6 +2943,31 @@ kbd {
   }
 }
 
+/* A wide chart has room for its legend on one line, and gives the candles the other. */
+@media (min-width: 1560px) {
+  .chart-legend {
+    flex-direction: row;
+    align-items: center;
+    gap: 18px;
+  }
+}
+
+/* The market bar stays on one line a while longer without the sparklines. */
+@media (max-width: 1180px) and (min-width: 861px) {
+  .marketbar {
+    gap: 10px 14px;
+  }
+
+
+  .ticker {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .spark {
+    display: none;
+  }
+}
+
 /* A shorter screen tightens the ticket so that the whole order, and its button, fit without scrolling. */
 @media (min-width: 1280px) and (max-height: 860px) {
   .examples-note {
@@ -2689,8 +2975,12 @@ kbd {
   }
 
   .ticket {
-    gap: 7px;
-    padding-block: 10px;
+    gap: 6px;
+    padding-block: 8px;
+  }
+
+  .options {
+    gap: 0 16px;
   }
 
   .side-button {
@@ -2781,7 +3071,7 @@ kbd {
 
   .auction-status {
     flex-basis: 100%;
-    margin-left: 0;
+    order: 1;
     white-space: normal;
   }
 
@@ -2792,6 +3082,11 @@ kbd {
 
   .controls {
     margin-left: 0;
+  }
+
+  .controls .menu {
+    right: auto;
+    left: 0;
   }
 
   .view.terminal {
@@ -2827,7 +3122,7 @@ kbd {
       "orders"
       "depth";
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 340px auto 520px 340px 320px 240px;
+    grid-template-rows: 400px auto 520px 340px 320px 260px;
   }
 
   .status-item.end {
@@ -2848,6 +3143,31 @@ kbd {
     font-size: 10.5px;
   }
 
+  .legend-chip {
+    display: none;
+  }
+
+  .legend-row {
+    gap: 8px;
+  }
+
+  .chart-panel .panel-head {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+
+  #timeframes button {
+    min-width: 40px;
+  }
+
+  .ohlc span {
+    margin-right: 7px;
+  }
+
+  .ohlc span:last-child {
+    margin-right: 0;
+  }
+
   .wordmark,
   .topbar-end .label {
     display: none;
@@ -2858,9 +3178,114 @@ kbd {
   }
 }
 
+/* Under a finger, controls are at least 44 px each way, and text fields 16 px, below which iOS zooms in on them. */
+@media (pointer: coarse) {
+  :root {
+    --row: 28px;
+  }
+
+  .button,
+  .icon-button,
+  .segmented button,
+  .segmented.compact button,
+  .order-types button,
+  .tool,
+  .row-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .brand,
+  .view-tab,
+  .speed-button,
+  .menu-item,
+  .side-button,
+  .chips button,
+  .check,
+  .tab,
+  .text-button,
+  .chart-live,
+  .link,
+  .shortcuts-link {
+    min-height: 44px;
+  }
+
+  .stepper,
+  .submit {
+    height: auto;
+    min-height: 48px;
+  }
+
+  .stepper button {
+    width: 48px;
+    height: 46px;
+  }
+
+  .panel-head {
+    min-height: 52px;
+  }
+
+  .controls {
+    gap: 4px;
+  }
+
+  .session {
+    width: 262px;
+  }
+
+  .statusbar {
+    height: calc(44px + env(safe-area-inset-bottom));
+  }
+
+  .toasts {
+    bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+
+  input:not([type="checkbox"]),
+  .stepper input,
+  #prompt input {
+    font-size: 16px;
+  }
+
+  input.inline {
+    width: 72px;
+    height: 44px;
+  }
+
+  .check input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* The chart's own buttons keep their size, and take taps from around them. */
+  .legend-row:has(.series) {
+    overflow: visible;
+  }
+
+  .series::after {
+    position: absolute;
+    inset: -10px 0;
+    content: "";
+  }
+
+  /* Dragging looks back, and there is no wheel to explain. */
+  .chart-hint,
+  .tool.pan {
+    display: none;
+  }
+}
+
+/* The ticket's larger controls need a taller row where the page scrolls anyway. */
+@media (pointer: coarse) and (min-width: 861px) and (max-width: 1279px) {
+  .workspace {
+    grid-template-rows: 460px 780px 360px 280px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
-  *::before {
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

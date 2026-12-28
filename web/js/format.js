@@ -2,7 +2,17 @@
 
 export const price = (ticks) => (ticks / 100).toFixed(2);
 
-export const grouped = (value) => Math.round(value).toLocaleString('en-US');
+const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+export const grouped = (value) => whole.format(Math.round(value));
+
+const dollars = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// Money from ticks of one cent, signed: +$1,234.50 or −$12.00.
+export function money(cents, signed = true) {
+  const sign = cents > 0.5 ? '+' : cents < -0.5 ? '−' : '';
+  return `${signed ? sign : cents < -0.5 ? '−' : ''}$${dollars.format(Math.abs(cents) / 100)}`;
+}
 
 // 1,234 below ten thousand, then 12.3K, 123K, 1.2M, and so on.
 export function compact(value) {
