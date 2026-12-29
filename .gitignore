@@ -22,4 +22,5 @@ __pycache__/
 *.egg-info/
 dist/
 notebooks/data/
+rl/runs/
 node_modules/

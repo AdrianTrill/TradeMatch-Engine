@@ -1,0 +1,26 @@
+[project]
+name = "tradematch-rl"
+version = "0.1.0"
+description = "Trains the AI that visitors duel against, and measures how good it is"
+requires-python = "==3.12.*"
+dependencies = ["numpy>=2", "torch>=2.6", "tradematch"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+tradematch = { path = ".." }
+# Training runs on the CPU. Elsewhere than on a Mac, PyTorch's usual build brings gigabytes of CUDA along.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -16,6 +16,9 @@ import os
 import re
 
 from ._tradematch import (
+    DUEL_INPUTS,
+    DUEL_QUOTES,
+    DUEL_SIZES,
     AuctionIndicative,
     AuctionResult,
     BookSnapshot,
@@ -36,12 +39,17 @@ from ._tradematch import (
     TimeInForce,
     Trade,
     TradingPhase,
+    duel_inputs,
+    duel_moves,
 )
 from ._tradematch import ItchReplica as _ItchReplica
 
 __version__ = "1.0.0"
 
 __all__ = [
+    "DUEL_INPUTS",
+    "DUEL_QUOTES",
+    "DUEL_SIZES",
     "AuctionIndicative",
     "AuctionResult",
     "BookSnapshot",
@@ -65,6 +73,8 @@ __all__ = [
     "TimeInForce",
     "Trade",
     "TradingPhase",
+    "duel_inputs",
+    "duel_moves",
     "time_of_day",
 ]
 

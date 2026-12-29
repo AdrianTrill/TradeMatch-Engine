@@ -84,7 +84,7 @@ if(WIN32)
     target_link_libraries(tradematch_engine PUBLIC ws2_32)
 endif()
 
-add_library(tradematch_sim src/duel.cpp src/duel_batch.cpp src/simulator.cpp)
+add_library(tradematch_sim src/duel.cpp src/duel_batch.cpp src/duel_policy.cpp src/simulator.cpp)
 target_link_libraries(tradematch_sim PUBLIC tradematch_engine PRIVATE tradematch_project_options)
 # A fused multiply-add rounds differently from a separate multiply and add, so the simulator disables contraction to
 # replay a seed identically on every CPU. MSVC does not contract by default.

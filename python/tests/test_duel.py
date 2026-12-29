@@ -35,7 +35,8 @@ def test_a_batch_plays_duels_through_its_arrays():
     assert (batch.observations["mids"][..., :10] > 0).all() and (batch.observations["bought"][..., 0] > 0).all()
 
     # Each kind of move does what it says, for the seat that makes it.
-    batch.moves["kind"][:, AI] = [tm.MoveKind.HOLD, tm.MoveKind.QUOTE, tm.MoveKind.BUY, tm.MoveKind.SELL, tm.MoveKind.HOLD]
+    hold, quote, buy, sell = tm.MoveKind
+    batch.moves["kind"][:, AI] = [hold, quote, buy, sell, hold]
     batch.moves["bid_price"], batch.moves["ask_price"] = 10_500, 9_500
     batch.moves["bid_quantity"] = batch.moves["ask_quantity"] = 300
     batch.moves[1, AI] = (tm.MoveKind.QUOTE, 9_000, 100, 11_000, 200)
@@ -72,6 +73,35 @@ def test_the_arrays_are_views_that_outlive_the_batch():
             array[0, 0] = array[1, 1]
     del batch
     assert (seen["seconds_left"] == 4).all() and values.shape == (2, 2)
+
+
+def test_the_ai_reads_both_sides_and_its_choices_become_moves():
+    batch = tm.DuelBatch(3, seconds=5)
+    batch.reset([1, 2, 3])
+    inputs = tm.duel_inputs(batch.observations)
+    assert inputs.shape == (3, 2, 2, tm.DUEL_INPUTS) and inputs.dtype == np.float32 and (np.abs(inputs) <= 1).all()
+    # An array with gaps, such as one seat's, reads the same.
+    assert (tm.duel_inputs(batch.observations[:, AI]) == inputs[:, AI]).all()
+
+    sizes = tm.DUEL_SIZES
+    quotes, choices = 1 + 2 * len(sizes), 1 + 2 * len(sizes) + (1 + len(tm.DUEL_QUOTES)) ** 2
+    batch.moves[:] = tm.duel_moves(np.array([[quotes, choices - 1], [0, 1], [0, quotes - 1]]), batch.observations)
+    assert batch.moves["kind"][:, AI].tolist() == [tm.MoveKind.QUOTE, tm.MoveKind.BUY, tm.MoveKind.SELL]
+    assert (batch.moves["bid_quantity"][1, AI], batch.moves["ask_quantity"][2, AI]) == (sizes[0], sizes[-1])
+    best, behind = batch.observations["ask_prices"][0, AI, 0], tm.DUEL_QUOTES[-1]
+    assert (batch.moves["ask_price"][0, AI], batch.moves["bid_quantity"][0].tolist()) == (best + behind, [0, 300])
+    batch.step()
+    position = batch.observations["account"]["position"]
+    assert position[:, PLAYER].tolist() == [0, 0, 0] and position[1:, AI].tolist() == [sizes[0], -1_000]
+
+    for wrong in (np.zeros(3), batch.moves):
+        with pytest.raises(TypeError):
+            tm.duel_inputs(wrong)
+    with pytest.raises(ValueError):
+        tm.duel_moves(np.zeros(3, int), batch.observations)
+    for unknown in (-1, choices):
+        with pytest.raises(IndexError):
+            tm.duel_moves(np.full((3, 2), unknown), batch.observations)
 
 
 def test_what_a_batch_refuses():

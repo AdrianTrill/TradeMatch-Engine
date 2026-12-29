@@ -3,6 +3,7 @@
 #include "tradematch/detail/file_io.hpp"
 #include "tradematch/duel.hpp"
 #include "tradematch/duel_batch.hpp"
+#include "tradematch/duel_policy.hpp"
 #include "tradematch/itch.hpp"
 #include "tradematch/itch_feed.hpp"
 #include "tradematch/market_data.hpp"
@@ -16,6 +17,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -489,6 +491,54 @@ std::unique_ptr<Duels> make_duels(std::size_t games,
     config.market.volatility = volatility;
     config.market.news_probability = news_probability;
     return std::make_unique<Duels>(games, config, threads);
+}
+
+// An array of one of the duels' structures, as it lies in memory: a slice with gaps is copied, and any other type is
+// refused.
+template <typename Element>
+py::array_t<Element, py::array::c_style> elements_of(const py::array& array, const char* expected) {
+    describe_duels_to_numpy();
+    auto elements = py::array_t<Element, py::array::c_style>::ensure(array);
+    if (!elements) {
+        throw py::type_error(expected);
+    }
+    return elements;
+}
+
+constexpr const char* kExpectedObservations = "expected observations, as a DuelBatch has them";
+
+py::array_t<float> duel_inputs(const py::array& observations) {
+    const auto seen = elements_of<tme::DuelObservation>(observations, kExpectedObservations);
+    std::vector<py::ssize_t> shape(seen.shape(), seen.shape() + seen.ndim());
+    shape.push_back(2);
+    shape.push_back(static_cast<py::ssize_t>(tme::kDuelInputs));
+    py::array_t<float> inputs(shape);
+    float* next = inputs.mutable_data();
+    for (const tme::DuelObservation& one : std::span(seen.data(), static_cast<std::size_t>(seen.size()))) {
+        for (const tme::Side side : {tme::Side::Buy, tme::Side::Sell}) {
+            next = std::ranges::copy(tme::duel_inputs(one, side), next).out;
+        }
+    }
+    return inputs;
+}
+
+py::array_t<tme::DuelMove> duel_moves(
+    const py::array_t<std::int64_t, py::array::c_style | py::array::forcecast>& choices,
+    const py::array& observations) {
+    const auto seen = elements_of<tme::DuelObservation>(observations, kExpectedObservations);
+    if (!std::ranges::equal(std::span(choices.shape(), static_cast<std::size_t>(choices.ndim())),
+                            std::span(seen.shape(), static_cast<std::size_t>(seen.ndim())))) {
+        throw py::value_error("there must be a choice for each observation");
+    }
+    py::array_t<tme::DuelMove> moves(std::vector<py::ssize_t>(seen.shape(), seen.shape() + seen.ndim()));
+    std::transform(choices.data(),
+                   choices.data() + choices.size(),
+                   seen.data(),
+                   moves.mutable_data(),
+                   [](std::int64_t choice, const tme::DuelObservation& one) {
+                       return tme::duel_move(static_cast<std::size_t>(choice), one);
+                   });
+    return moves;
 }
 
 // A trade printed by an ITCH feed: time, symbol, price, shares, and the aggressor: 'B' or 'S', 'X' for a cross, or '?'
@@ -1210,6 +1260,23 @@ PYBIND11_MODULE(_tradematch, module) {
         .def_property_readonly("finished", [](Duels& duels) { return duels.batch().finished(); })
         .def_property_readonly("games", [](Duels& duels) { return duels.batch().games(); })
         .def_property_readonly("threads", [](Duels& duels) { return duels.batch().threads(); });
+
+    module.attr("DUEL_INPUTS") = tme::kDuelInputs;
+    module.attr("DUEL_SIZES") = py::tuple(py::cast(tme::kDuelSizes));
+    module.attr("DUEL_QUOTES") = py::tuple(py::cast(tme::kDuelQuotes));
+    module.def(
+        "duel_inputs",
+        &duel_inputs,
+        py::arg("observations"),
+        "What the AI reads of each observation: DUEL_INPUTS numbers as a buyer sees the market, then as many as a "
+        "seller does.");
+    module.def("duel_moves",
+               &duel_moves,
+               py::arg("choices"),
+               py::arg("observations"),
+               "The moves that the AI's choices stand for: first wait, then buy each of DUEL_SIZES, then sell each, "
+               "then quote "
+               "no bid or one each of DUEL_QUOTES ticks behind the best, with no ask or one each of them.");
 
     py::class_<ItchReplay>(module,
                            "ItchReplica",

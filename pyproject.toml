@@ -36,5 +36,16 @@ wheel.packages = ["python/tradematch"]
 TRADEMATCH_PYTHON = "ON"
 BUILD_TESTING = "OFF"
 
+# For rl/, whose uv sync builds this package: any of these files changing means building it again.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "CMakeLists.txt" },
+    { file = "include/**/*.hpp" },
+    { file = "src/*.cpp" },
+    { file = "python/src/*.cpp" },
+    { file = "python/tradematch/*.py" },
+]
+
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]

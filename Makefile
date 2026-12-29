@@ -10,6 +10,7 @@ ENGINE_SRC := src/cli.cpp src/codec.cpp src/file_io.cpp src/fix.cpp src/fix_gate
 	src/itch.cpp src/itch_feed.cpp src/journal.cpp src/market_data.cpp src/matching_engine.cpp src/order_book.cpp src/pipeline.cpp src/snapshot.cpp \
 	src/socket.cpp
 ENGINE_OBJ := $(ENGINE_SRC:%.cpp=$(OBJ_DIR)/%.o)
+DUEL_OBJ := $(addprefix $(OBJ_DIR)/src/,simulator.o duel.o duel_batch.o duel_policy.o)
 
 DEMO_BIN := $(BUILD_DIR)/tradematch_demo
 TUI_BIN := $(BUILD_DIR)/tradematch_tui
@@ -71,6 +72,7 @@ ALL_OBJ := $(ENGINE_OBJ) \
 	$(OBJ_DIR)/src/simulator.o \
 	$(OBJ_DIR)/src/duel.o \
 	$(OBJ_DIR)/src/duel_batch.o \
+	$(OBJ_DIR)/src/duel_policy.o \
 	$(OBJ_DIR)/tests/duel_tests.o \
 	$(OBJ_DIR)/bench/duel_main.o \
 	$(OBJ_DIR)/tests/simulator_tests.o \
@@ -108,7 +110,7 @@ $(DEMO_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/tools/demo_main.o
 
 # A fused multiply-add rounds differently from a separate multiply and add, so the simulator disables contraction to
 # replay a seed identically on every CPU, and so do the duels played on it.
-$(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/src/duel.o $(OBJ_DIR)/src/duel_batch.o: CXXFLAGS += -ffp-contract=off
+$(DUEL_OBJ): CXXFLAGS += -ffp-contract=off
 
 $(TUI_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/tools/tui_main.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
@@ -155,12 +157,10 @@ $(PIPELINE_TEST_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/tests/pipeline_tests.o
 $(PIPELINE_BENCH_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/bench/pipeline_main.o $(OBJ_DIR)/bench/workload.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
 
-$(DUEL_TEST_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/src/duel.o $(OBJ_DIR)/src/duel_batch.o \
-		$(OBJ_DIR)/tests/duel_tests.o
+$(DUEL_TEST_BIN): $(ENGINE_OBJ) $(DUEL_OBJ) $(OBJ_DIR)/tests/duel_tests.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
 
-$(DUEL_BENCH_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/src/simulator.o $(OBJ_DIR)/src/duel.o $(OBJ_DIR)/src/duel_batch.o \
-		$(OBJ_DIR)/bench/duel_main.o
+$(DUEL_BENCH_BIN): $(ENGINE_OBJ) $(DUEL_OBJ) $(OBJ_DIR)/bench/duel_main.o
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
 
 $(BENCH_BIN): $(ENGINE_OBJ) $(OBJ_DIR)/bench/benchmark_main.o $(OBJ_DIR)/bench/workload.o \

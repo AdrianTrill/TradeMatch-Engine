@@ -1,5 +1,6 @@
 #include "tradematch/duel.hpp"
 #include "tradematch/duel_batch.hpp"
+#include "tradematch/duel_policy.hpp"
 #include "tradematch/journal.hpp"
 #include "tradematch/snapshot.hpp"
 
@@ -617,6 +618,113 @@ void test_a_batch_refuses_what_it_cannot_play() {
            "What goes wrong on a thread of the pool should reach the caller.");
 }
 
+void test_the_ai_reads_what_is_on_the_book() {
+    DuelObservation seen;
+    seen.seconds_left = 90;
+    seen.bid_prices = {9'999, 9'995};
+    seen.bid_quantities = {1'000, 3'000};
+    seen.ask_prices = {10'002, 10'006};
+    seen.ask_quantities = {250, 750};
+    seen.mids.fill(10'000.5);
+    seen.mids[1] = 9'990.5;  // it has risen ten ticks in the last second
+    seen.account = {0, -500, 9'996, 300, 0, 0};
+    const auto near = [](float value, double expected) {
+        return std::abs(static_cast<double>(value) - expected) < 1e-6;
+    };
+
+    const auto buying = tradematch::duel_inputs(seen, Side::Buy);
+    expect(near(buying[0], 0.5) && near(buying[1], 0.75) && buying[2] == 0.0F, "First come its own side's sizes.");
+    expect(near(buying[10], 1.5 / 6.5) && near(buying[11], 5.5 / 10.5) && buying[12] == 1.0F,
+           "Then how far its levels are, where one that isn't there is as far as can be.");
+    expect(near(buying[20], 0.2) && near(buying[30], 1.5 / 6.5), "Then the other side's.");
+    expect(near(buying[40], 0.6) && near(buying[41], 0.6) && near(buying[43], 0.6),
+           "The book leans the same way at every depth.");
+    expect(near(buying[44], 0.5) && buying[45] == 0.0F, "A rise is good for a buyer.");
+    expect(near(buying[51], 0.3) && near(buying[52], 4.5 / 9.5) && buying[53] == 0.0F && buying[54] == 1.0F,
+           "Then its quotes: it has a bid, and no ask.");
+    expect(near(buying[55], -0.5) && near(buying[56], 0.5) && near(buying[57], 0.5) && near(buying[58], 0.6),
+           "Last come the position, its size, the time left, and the spread.");
+    const auto selling = tradematch::duel_inputs(seen, Side::Sell);
+    expect(selling[0] == buying[20] && selling[20] == buying[0] && selling[40] == -buying[40] &&
+               selling[44] == -buying[44] && selling[53] == buying[51] && selling[55] == -buying[55] &&
+               selling[58] == buying[58],
+           "A seller sees the same market the other way round.");
+}
+
+// The same market with buyers and sellers trading places: every price as far on the other side of the middle.
+DuelObservation mirrored(const DuelObservation& seen) {
+    DuelObservation mirror = seen;
+    const auto twice_the_middle = static_cast<std::int64_t>(2.0 * seen.mids.front());
+    std::swap(mirror.bid_prices, mirror.ask_prices);
+    std::swap(mirror.bid_quantities, mirror.ask_quantities);
+    for (std::size_t level = 0; level < DuelObservation::kLevels; ++level) {
+        mirror.bid_prices.at(level) = twice_the_middle - mirror.bid_prices.at(level);
+        mirror.ask_prices.at(level) = twice_the_middle - mirror.ask_prices.at(level);
+    }
+    for (double& middle : mirror.mids) {
+        middle = static_cast<double>(twice_the_middle) - middle;
+    }
+    const DuelAccount& account = seen.account;
+    mirror.account = {account.cash,
+                      -account.position,
+                      twice_the_middle - account.ask_price,
+                      account.ask_quantity,
+                      twice_the_middle - account.bid_price,
+                      account.bid_quantity};
+    return mirror;
+}
+
+void test_the_ai_cannot_favor_a_side() {
+    Duel duel(game(14, 60));
+    RandomPlay play(14);
+    int held = 0;
+    int quoted = 0;
+    while (duel.open()) {
+        for (const Seat seat : kSeats) {
+            const DuelObservation seen = duel.observe(seat);
+            expect(tradematch::duel_inputs(mirrored(seen), Side::Buy) == tradematch::duel_inputs(seen, Side::Sell),
+                   "A seller's view should be exactly a buyer's view of the market's mirror image.");
+            held += seen.account.position != 0 ? 1 : 0;
+            quoted += seen.account.bid_quantity != seen.account.ask_quantity ? 1 : 0;
+            play.move(duel, seat);
+        }
+        duel.run_second();
+    }
+    expect(held > 60 && quoted > 20, "The seats should have held something, and quoted, much of the time.");
+}
+
+void test_the_ai_choices_are_moves() {
+    DuelObservation seen;
+    seen.bid_prices.front() = 9'999;
+    seen.ask_prices.front() = 10'001;
+    expect(tradematch::duel_move(0, seen).kind == DuelMove::Kind::Hold, "The first choice should wait.");
+    for (std::size_t size = 0; size < tradematch::kDuelSizes.size(); ++size) {
+        const DuelMove buy = tradematch::duel_move(1 + size, seen);
+        const DuelMove sell = tradematch::duel_move(1 + tradematch::kDuelSizes.size() + size, seen);
+        expect(buy.kind == DuelMove::Kind::Buy && buy.bid_quantity == tradematch::kDuelSizes.at(size) &&
+                   buy.bid_price == 10'006,
+               "Then each size should buy, up to five ticks past the best offer.");
+        expect(sell.kind == DuelMove::Kind::Sell && sell.ask_quantity == tradematch::kDuelSizes.at(size) &&
+                   sell.ask_price == 9'994,
+               "Then each size should sell, down to five ticks past the best bid.");
+    }
+    const auto quote = [&seen](std::size_t bid, std::size_t ask) {
+        return tradematch::duel_move(1 + (2 * tradematch::kDuelSizes.size()) + (5 * bid) + ask, seen);
+    };
+    const DuelMove none = quote(0, 0);
+    expect(none.kind == DuelMove::Kind::Quote && none.bid_quantity == 0 && none.ask_quantity == 0,
+           "Then comes having no quotes at all.");
+    const DuelMove both = quote(1, 4);
+    expect(both.bid_price == 10'000 && both.ask_price == 10'006 && both.bid_quantity == 300 && both.ask_quantity == 300,
+           "Then every bid with every ask: here one a tick inside the market, and one five ticks behind it.");
+    const DuelMove one = quote(2, 0);
+    expect(one.bid_price == 9'999 && one.bid_quantity == 300 && one.ask_quantity == 0,
+           "Or one of them alone, here at the best price.");
+    expect(tradematch::kDuelChoices == 34 && quote(4, 4).ask_price == 10'006 &&
+               throws<std::out_of_range>([&seen] { tradematch::duel_move(tradematch::kDuelChoices, seen); }),
+           "There should be no more choices.");
+}
+
 struct TestCase {
     const char* name;
     std::function<void()> run;
@@ -635,6 +743,9 @@ int run_all_tests() {
         {"a_game_replays_on_every_platform", test_a_game_replays_on_every_platform},
         {"a_batch_plays_its_games_as_they_play_alone", test_a_batch_plays_its_games_as_they_play_alone},
         {"a_batch_refuses_what_it_cannot_play", test_a_batch_refuses_what_it_cannot_play},
+        {"the_ai_reads_what_is_on_the_book", test_the_ai_reads_what_is_on_the_book},
+        {"the_ai_cannot_favor_a_side", test_the_ai_cannot_favor_a_side},
+        {"the_ai_choices_are_moves", test_the_ai_choices_are_moves},
     };
 
     std::size_t failures = 0;

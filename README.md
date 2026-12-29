@@ -300,6 +300,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   │   └── spin.hpp
 │   ├── duel.hpp
 │   ├── duel_batch.hpp
+│   ├── duel_policy.hpp
 │   ├── fix.hpp
 │   ├── fix_gateway.hpp
 │   ├── itch.hpp
@@ -319,6 +320,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   ├── codec.cpp
 │   ├── duel.cpp
 │   ├── duel_batch.cpp
+│   ├── duel_policy.cpp
 │   ├── file_io.cpp
 │   ├── fix.cpp
 │   ├── fix_gateway.cpp
@@ -389,6 +391,18 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │       └── __init__.py
 ├── notebooks/
 │   └── market_microstructure.ipynb
+├── rl/
+│   ├── README.md
+│   ├── compare.py
+│   ├── evaluate.py
+│   ├── ppo.py
+│   ├── pyproject.toml
+│   ├── strategies.py
+│   ├── tests/
+│   │   └── test_*.py
+│   ├── tune.py
+│   ├── tuned.json
+│   └── uv.lock
 └── web/
     ├── check.mjs
     ├── favicon.svg
@@ -604,6 +618,8 @@ A `Duel` ([include/tradematch/duel.hpp](include/tradematch/duel.hpp)) is a game 
 - **One closing price.** When the time is up, both sides' orders are cancelled. The closing auction, which neither can join, then sets the price that values both positions.
 
 A game depends only on its seed and on what the two sides send, so replaying their orders replays it exactly, on every platform. `DuelBatch` ([include/tradematch/duel_batch.hpp](include/tradematch/duel_batch.hpp)) plays many games side by side on a pool of threads, one second at a time, which is how a program can learn to play from [Python](#python-and-market-microstructure) at [about 150 games a second](#simulating-duels).
+
+[rl/](rl/README.md) trains an AI to play them with reinforcement learning, and compares it with the Avellaneda-Stoikov formula and simpler strategies on the same markets. What it reads and the moves it can choose are defined once, in C++ ([include/tradematch/duel_policy.hpp](include/tradematch/duel_policy.hpp)), so its training and the game can't disagree about them.
 
 ## Journal, Snapshots, and Replay
 
@@ -958,6 +974,7 @@ The duel suite ([tests/duel_tests.cpp](tests/duel_tests.cpp)) checks the rules o
 - both sides start level, trade until the bell, lose their open orders then, and are valued at the closing auction's price
 - a second move within a second is refused, quotes never take, and a quote that stays at its price keeps its place in the queue
 - neither side can reach the other's orders or the agents', and random play that presses against the position limit never gets past it, with resting orders, waiting stops, and replaces all counted
+- what the AI reads of a market as a seller is, to the bit, what it reads of the market's mirror image as a buyer, so it can't favor a side, and each of its choices is the move it stands for
 - a game reproduces its golden result on every CI platform, and plays the same alone, in a batch, and on 1, 3, or 8 threads, second by second
 
 Mutation testing checked these tests and the simulator's: each of 15 bugs planted in the duels and the random streams made one of them fail, down to a thousandth of the fair value leaking into one observed price.
@@ -1126,6 +1143,7 @@ Every push runs three workflows:
 | CI | Format | `clang-format --dry-run --Werror` on every source file |
 | CI | Lint | `clang-tidy` with the bugprone, performance, modernize, readability, and clang-analyzer families as errors, the Python binding included |
 | CI | Python / Linux, macOS, Windows | The Python package built with warnings as errors, then its pytest suite; on Linux, the notebook executed end to end |
+| CI | Python / Training | The training code's tests, with the versions `rl/uv.lock` pins: the formula against worked examples, no market with two uses, and PPO learning a small problem |
 | CI | Smoke tests | Every scenario's transcript matches its golden file. `tradematch_benchmark`, `tradematch_pipeline_benchmark`, and `tradematch_duel_benchmark` run short workloads, `tradematch_tui` renders 60 frames headless, and a journaled session replays to the same state hash, under CTest on every platform. The pipeline benchmark also checks its book against a single-threaded replay, and the duel benchmark that games end the same on any number of threads |
 | CI | Coverage | Engine line coverage must stay at or above 95% (currently 97% of lines and 86% of branches); the HTML report is uploaded as an artifact and the summary appears on the run page |
 | Fuzz | Differential soak | 10 million random operations compared against the reference book |
