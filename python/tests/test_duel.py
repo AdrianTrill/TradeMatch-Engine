@@ -39,11 +39,11 @@ def test_a_batch_plays_duels_through_its_arrays():
     batch.moves["kind"][:, AI] = [hold, quote, buy, sell, hold]
     batch.moves["bid_price"], batch.moves["ask_price"] = 10_500, 9_500
     batch.moves["bid_quantity"] = batch.moves["ask_quantity"] = 300
-    batch.moves[1, AI] = (tm.MoveKind.QUOTE, 9_000, 100, 11_000, 200)
+    batch.moves[1, AI] = (tm.MoveKind.QUOTE, 9_900, 100, 10_100, 200)
     batch.step()
     account = batch.observations["account"]
     assert account["position"][:, AI].tolist() == [0, 0, 300, -300, 0]
-    assert (account["bid_price"][1, AI], account["ask_quantity"][1, AI]) == (9_000, 200)
+    assert (account["bid_price"][1, AI], account["ask_quantity"][1, AI]) == (9_900, 200)
     assert (account["position"][:, PLAYER] == 0).all() and (account["cash"][:, PLAYER] == 10_000_000).all()
     assert (batch.observations["seconds_left"] == 19).all()
 

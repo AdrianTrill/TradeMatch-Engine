@@ -51,6 +51,8 @@ SubmitResult refused(RejectReason reason, Quantity quantity, std::string_view me
 
 constexpr std::string_view kAfterTheBell = "The duel is over: no more orders.";
 constexpr std::string_view kPastTheLimit = "With your open orders, this could take you past the position limit.";
+constexpr std::string_view kOutOfReach = "This price is more than 5% away from the last trade.";
+constexpr Price kReach = 20;  // a price may be a twentieth of the last trade's away from it
 
 }  // namespace
 
@@ -100,8 +102,9 @@ DuelObservation make_observation(const DepthBook& depth,
     return observation;
 }
 
-Duel::Duel(const DuelConfig& config, JournalWriter* journal)
+Duel::Duel(const DuelConfig& config, JournalWriter* journal, DuelListener* listener)
     : position_limit_(config.position_limit),
+      listener_(listener),
       market_(market_of(config), journal),
       bell_(config.market.opening_auction + config.warmup + config.duration) {
     for (Holdings& holdings : holdings_) {
@@ -155,21 +158,26 @@ void Duel::ring_the_bell() {
 void Duel::on_order_events(SymbolId /*symbol*/, std::span<const OrderEvent> /*events*/, std::span<const Trade> trades) {
     history_.add_trades(trades);
     for (const Trade& trade : trades) {
-        fill(trade.buy_order_id, Side::Buy, trade);
-        fill(trade.sell_order_id, Side::Sell, trade);
+        const auto buyer = fill(trade.buy_order_id, Side::Buy, trade);
+        const auto seller = fill(trade.sell_order_id, Side::Sell, trade);
+        if (listener_ != nullptr) {
+            listener_->on_trade(market_.now(), trade, buyer, seller);
+        }
     }
 }
 
-void Duel::fill(OrderId order_id, Side side, const Trade& trade) {
+// Counts a trade toward the seat whose order it filled, and says which that was, if either.
+std::optional<Seat> Duel::fill(OrderId order_id, Side side, const Trade& trade) {
     const auto order = std::ranges::find(orders_, order_id, &Order::id);
     if (order == orders_.end()) {
-        return;
+        return std::nullopt;
     }
     const std::int64_t shares = side == Side::Buy ? trade.quantity : -std::int64_t{trade.quantity};
     Holdings& holdings = holdings_[index_of(order->seat)];
     holdings.position += shares;
     holdings.cash -= shares * trade.price;
     order->filled += trade.quantity;
+    return order->seat;
 }
 
 const OrderBook& Duel::book() const {
@@ -203,12 +211,22 @@ std::int64_t Duel::room(Seat seat, Side side, OrderId except) const {
     return position_limit_ - (side == Side::Buy ? position : -position) - open_quantity(seat, side, except);
 }
 
+// The nearest price to this one that an order may have. Exchanges have such limits too: when a book runs out of bids,
+// someone selling at any price would otherwise sell for a cent to whoever thought to bid one.
+Price Duel::within_reach(std::int64_t price) const {
+    const Price last = market_.feed().last_price(market_.symbol(kSymbol)).value_or(0);
+    return std::clamp<std::int64_t>(price, std::max<Price>(last - (last / kReach), 1), last + (last / kReach));
+}
+
 SubmitResult Duel::submit(Seat seat, OrderRequest order) {
     if (!open()) {
         return refused(RejectReason::NotAllowedInAuction, order.quantity, kAfterTheBell);
     }
     if (order.quantity > room(seat, order.side)) {
         return refused(RejectReason::InvalidQuantity, order.quantity, kPastTheLimit);
+    }
+    if (order.price > 0 && order.price != within_reach(order.price)) {
+        return refused(RejectReason::InvalidPrice, order.quantity, kOutOfReach);
     }
     return send(seat, order);
 }
@@ -244,6 +262,9 @@ ReplaceResult Duel::replace(Seat seat, OrderRequest replacement) {
     }
     if (replacement.quantity > room(seat, order->side, order->id)) {
         return refuse(RejectReason::InvalidQuantity, kPastTheLimit);
+    }
+    if (replacement.price != within_reach(replacement.price)) {
+        return refuse(RejectReason::InvalidPrice, kOutOfReach);
     }
     replacement.owner = market_.participant_owner() + static_cast<OwnerId>(seat);
     replacement.self_trade_prevention = SelfTradePrevention::CancelOldest;
@@ -288,7 +309,7 @@ std::optional<Price> Duel::best_of_the_others(Seat seat, Side side) const {
     return std::nullopt;
 }
 
-// Makes the seat's resting quotes the ones it asks for, as far as its limit allows. Quotes never take: one priced at or
+// Makes the seat's resting quotes the ones it asks for, as far as its limits allow. Quotes never take: one priced at or
 // through the other side's best rests a tick short of it, as the market makers' do. A quote that stays at its price
 // keeps its place in the queue, where it can shrink but not grow; any other is sent anew.
 void Duel::quote(Seat seat, const DuelMove& move) {
@@ -305,7 +326,7 @@ void Duel::quote(Seat seat, const DuelMove& move) {
         bid_price = std::min(bid_price, ask_price - 1);
     }
     for (std::int64_t& price : prices) {
-        price = std::max<std::int64_t>(price, 1);
+        price = within_reach(price);
     }
 
     // The quotes that move or go are taken away first, so that an old one never stands in a new one's way.
@@ -359,7 +380,7 @@ void Duel::take(Seat seat, Side side, std::int64_t price, std::int64_t quantity)
                           side,
                           OrderType::Limit,
                           static_cast<Quantity>(quantity),
-                          std::max<std::int64_t>(price, 1),
+                          within_reach(price),
                           TimeInForce::ImmediateOrCancel});
     }
 }

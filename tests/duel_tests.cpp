@@ -1,5 +1,6 @@
 #include "tradematch/duel.hpp"
 #include "tradematch/duel_batch.hpp"
+#include "tradematch/duel_game.hpp"
 #include "tradematch/duel_policy.hpp"
 #include "tradematch/journal.hpp"
 #include "tradematch/snapshot.hpp"
@@ -29,6 +30,7 @@ using tradematch::Duel;
 using tradematch::DuelAccount;
 using tradematch::DuelBatch;
 using tradematch::DuelConfig;
+using tradematch::DuelGame;
 using tradematch::DuelMove;
 using tradematch::DuelObservation;
 using tradematch::OrderId;
@@ -366,9 +368,31 @@ void test_open_orders_count_toward_the_limit() {
                duel.replace(Seat::Player, bid(500, first.order_id)).replaced &&
                duel.submit(Seat::Player, bid(100)).rested,
            "An order should be replaced within the limit, and never past it.");
-    const auto offer = OrderRequest{0, Side::Sell, OrderType::Limit, 1'000, price + 600};
+    const auto offer = OrderRequest{0, Side::Sell, OrderType::Limit, 1'000, price + 400};
     expect(duel.submit(Seat::Player, offer).rested && duel.submit(Seat::Ai, bid(1'000)).rested,
            "Each side of the market, and each seat, should have room of its own.");
+}
+
+void test_prices_stay_near_the_last_trade() {
+    Duel duel(game(11, 10));
+    const Price last = duel.market().feed().last_price(duel.market().symbol(0)).value_or(0);
+    const Price low = last - (last / 20);
+    const Price high = last + (last / 20);
+    const auto bid = [](Price price, OrderId order_id = 0) {
+        return OrderRequest{order_id, Side::Buy, OrderType::Limit, 100, price};
+    };
+    const auto offer = [](Price price) {
+        return OrderRequest{0, Side::Sell, OrderType::Limit, 100, price};
+    };
+    const auto lowest = duel.submit(Seat::Player, bid(low));
+    expect(lowest.rested && duel.submit(Seat::Player, offer(high)).rested, "An order may be 5% from the last trade.");
+    expect(!duel.submit(Seat::Player, bid(low - 1)).accepted && !duel.submit(Seat::Player, offer(high + 1)).accepted &&
+               !duel.submit(Seat::Player, bid(1)).accepted &&
+               !duel.replace(Seat::Player, bid(1, lowest.order_id)).replaced,
+           "An order any further away should be refused, or when the book runs out somebody could buy for a cent.");
+    duel.move(Seat::Ai, quotes(1, 1'000'000, 100));
+    const DuelAccount ai = duel.account(Seat::Ai);
+    expect(ai.bid_price == low && ai.ask_price == high, "A move's quotes should be brought that near.");
 }
 
 void test_nothing_takes_a_seat_past_its_limit() {
@@ -798,6 +822,140 @@ void test_the_ai_plays_the_same_everywhere() {
                ".");
 }
 
+// The AI must be as good on the page as the final test found it, so it must play there exactly as it did in a batch.
+void test_the_ai_plays_a_person_as_it_was_tested() {
+    using enum tradematch::DuelLevel;
+    const std::vector<std::uint64_t> seeds{901, 902};
+    for (const auto level : {Easy, Medium, Hard}) {
+        DuelBatch batch(seeds.size(), DuelConfig{}, 2);
+        batch.reset(seeds);
+        while (!batch.finished()) {
+            for (std::size_t index = 0; index < seeds.size(); ++index) {
+                const DuelObservation& seen = batch.observations()[index][1];
+                batch.moves()[index][1] = tradematch::duel_move(tradematch::duel_ai(level).choose(seen), seen);
+            }
+            batch.step();
+        }
+        for (std::size_t index = 0; index < seeds.size(); ++index) {
+            DuelGame alone(seeds[index], level);
+            while (!alone.duel().finished()) {
+                alone.step();
+            }
+            expect(alone.duel().value(Seat::Ai) == batch.values()[index][1] && batch.values()[index][1] != 1e7 &&
+                       tradematch::state_hash(alone.duel().market().engine()) ==
+                           tradematch::state_hash(batch.game(index).market().engine()),
+                   "Against someone who does nothing, the AI should play the same game as in a batch.");
+        }
+    }
+}
+
+// Someone playing by hand: a few times a second they trade at once, rest an order, move one, or cancel one.
+void play_by_hand(DuelGame& duel, std::uint64_t seed) {
+    std::mt19937_64 rng(seed);
+    const auto below = [&rng](std::uint64_t count) {
+        return static_cast<std::int64_t>(rng() % count);
+    };
+    while (duel.duel().open()) {
+        if (below(25) == 0) {
+            const Side side = below(2) == 0 ? Side::Buy : Side::Sell;
+            const auto around = static_cast<Price>(duel.duel().mark());
+            const auto open = duel.open_orders();
+            const std::int64_t roll = below(10);
+            if (roll < 3) {
+                duel.send(side, 100 * (1 + below(6)));
+            } else if (roll < 7 || open.empty()) {
+                duel.send(side, 100 * (1 + below(6)), around + below(9) - 4);
+            } else if (roll < 9) {
+                duel.move(open.at(static_cast<std::size_t>(below(open.size()))).id, around + below(9) - 4);
+            } else {
+                duel.cancel(open.at(static_cast<std::size_t>(below(open.size()))).id);
+            }
+        }
+        duel.step();
+    }
+    while (!duel.duel().finished()) {
+        duel.step();
+    }
+}
+
+void test_a_game_replays_from_what_the_person_did() {
+    using Kind = DuelGame::Action::Kind;
+    DuelGame played(31, tradematch::DuelLevel::Medium);
+    play_by_hand(played, 31);
+    const auto& actions = played.actions();
+    for (const Kind kind : {Kind::Buy, Kind::Sell, Kind::Cancel, Kind::Move}) {
+        expect(std::ranges::count(actions, kind, &DuelGame::Action::kind) > 5,
+               "The play should do all there is to do.");
+    }
+
+    DuelGame again(31, tradematch::DuelLevel::Medium);
+    again.replay(actions);
+    expect(again.duel().value(Seat::Player) == played.duel().value(Seat::Player) &&
+               again.duel().value(Seat::Ai) == played.duel().value(Seat::Ai) && again.fills() == played.fills() &&
+               again.actions() == actions &&
+               tradematch::state_hash(again.duel().market().engine()) ==
+                   tradematch::state_hash(played.duel().market().engine()),
+           "The same actions should give the same game, to the cent.");
+    DuelGame other(31, tradematch::DuelLevel::Hard);
+    bool differs = false;
+    try {
+        other.replay(actions);
+        differs = other.duel().value(Seat::Ai) != played.duel().value(Seat::Ai);
+    } catch (const std::invalid_argument&) {
+        differs = true;  // an order it meets there may have filled before it is cancelled
+    }
+    expect(differs, "Against another level it should be another game.");
+
+    // The fills are all there is to know about where both sides' money went.
+    for (const Seat seat : kSeats) {
+        std::int64_t cash = 10'000'000;
+        std::int64_t position = 0;
+        for (const DuelGame::Fill& fill : played.fills()) {
+            if (fill.seat == seat) {
+                const std::int64_t shares = fill.side == Side::Buy ? fill.quantity : -std::int64_t{fill.quantity};
+                position += shares;
+                cash -= shares * fill.price;
+            }
+        }
+        const DuelAccount account = played.duel().account(seat);
+        expect(cash == account.cash && position == account.position && cash != 10'000'000,
+               "A side's fills should add up to its account.");
+    }
+}
+
+void test_what_cannot_have_been_a_game_is_refused() {
+    using Action = DuelGame::Action;
+    using Kind = Action::Kind;
+    const Action buy{50, Kind::Buy, 100, 0, 0};
+    const auto refuses = [](const std::vector<Action>& actions) {
+        DuelGame duel(32, tradematch::DuelLevel::Easy);
+        return throws<std::invalid_argument>([&] { duel.replay(actions); });
+    };
+    expect(!refuses({}) && !refuses({buy, buy}), "Doing nothing is a game, and so is doing two things at once.");
+    expect(refuses({buy, Action{49, Kind::Buy, 100, 0, 0}}), "Time doesn't go backwards.");
+    expect(refuses({Action{-1, Kind::Buy, 100, 0, 0}}), "Nothing is done before the start.");
+    expect(refuses({Action{18'000, Kind::Buy, 100, 0, 0}}), "Nor after the bell.");
+    expect(refuses({Action{10, Kind::Buy, 1'001, 0, 0}}), "The position limit holds in a replay too.");
+    expect(refuses({Action{10, Kind::Buy, 100, 1, 0}}), "So does the limit on prices.");
+    expect(refuses({Action{10, Kind::Buy, 0, 0, 0}}) && refuses({Action{10, Kind::Sell, 100, -5, 0}}) &&
+               refuses({Action{10, Kind::Buy, 5'000'000'000, 0, 0}}),
+           "An order has a size and a price that make sense.");
+    expect(refuses({buy, Action{60, Kind::Cancel, 0, 0, 0}}) && refuses({Action{60, Kind::Move, 0, 10'000, 3}}),
+           "Only an order that is there can be cancelled or moved.");
+
+    // A game has an end even for someone who never stops ordering.
+    DuelGame busy(32, tradematch::DuelLevel::Easy);
+    const auto far = static_cast<Price>(busy.duel().mark()) - 200;
+    const auto resting = busy.send(Side::Buy, 1, far).order_id;
+    while (busy.actions().size() < DuelGame::kMaxActions) {
+        expect(busy.move(resting, far + static_cast<Price>(busy.actions().size() % 2)).replaced, "It should move.");
+    }
+    expect(
+        !busy.send(Side::Buy, 1).accepted && !busy.move(resting, far + 5).replaced && !busy.cancel(resting).cancelled,
+        "There is a limit to how much one can do in a game.");
+    expect(!refuses(busy.actions()), "A game that reached it should replay.");
+}
+
 struct TestCase {
     const char* name;
     std::function<void()> run;
@@ -811,6 +969,7 @@ int run_all_tests() {
         {"quotes_rest_where_they_are_asked_to", test_quotes_rest_where_they_are_asked_to},
         {"seats_reach_only_their_own_orders", test_seats_reach_only_their_own_orders},
         {"open_orders_count_toward_the_limit", test_open_orders_count_toward_the_limit},
+        {"prices_stay_near_the_last_trade", test_prices_stay_near_the_last_trade},
         {"nothing_takes_a_seat_past_its_limit", test_nothing_takes_a_seat_past_its_limit},
         {"observations_come_from_public_data_alone", test_observations_come_from_public_data_alone},
         {"a_game_replays_on_every_platform", test_a_game_replays_on_every_platform},
@@ -821,6 +980,9 @@ int run_all_tests() {
         {"the_ai_choices_are_moves", test_the_ai_choices_are_moves},
         {"the_network_adds_up", test_the_network_adds_up},
         {"the_ai_plays_the_same_everywhere", test_the_ai_plays_the_same_everywhere},
+        {"the_ai_plays_a_person_as_it_was_tested", test_the_ai_plays_a_person_as_it_was_tested},
+        {"a_game_replays_from_what_the_person_did", test_a_game_replays_from_what_the_person_did},
+        {"what_cannot_have_been_a_game_is_refused", test_what_cannot_have_been_a_game_is_refused},
     };
 
     std::size_t failures = 0;
