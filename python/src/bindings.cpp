@@ -548,7 +548,7 @@ py::array_t<tme::DuelMove> duel_moves(
 // Runs the AI's network on every observation in an array.
 class Policy {
 public:
-    explicit Policy(const tme::DuelPolicy& policy) : policy_(policy) {}
+    explicit Policy(tme::DuelPolicy policy) : policy_(std::move(policy)) {}
     explicit Policy(const py::array_t<std::int16_t, py::array::c_style>& weights)
         : policy_(std::span(weights.data(), static_cast<std::size_t>(weights.size()))) {}
 
