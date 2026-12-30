@@ -3,7 +3,10 @@
 // scrolls back in time, and a double click returns to the live edge; the arrow keys and the buttons above the chart do
 // the same, and the pointer reads out the candle under it. The visitor's working orders are lines whose labels drag to
 // move them and cancel with their ×, fills are B and S marks at their candles, and a position is a line at its average
-// price that says what it is worth.
+// price that says what it is worth. After a duel, strips in the volume's place show when each side was long or short.
+//
+// A market's `config` gives the length of its day and of its phases in nanoseconds. It may also bring `bands` to shade
+// instead of each day's, a `label` for its times with the `origin` they count from, and the `least` seconds to show.
 import { caption, card, crisp, dot, faded, font, priceStep, surface, tag } from './canvas.js';
 import { byFinger, sizeOf, text } from './dom.js';
 import { clock, compact, grouped, money, price } from './format.js';
@@ -37,7 +40,9 @@ export class PriceChart {
     this.range = null;  // the price range drawn, eased toward the visible data's range
     this.hover = null;
     this.drag = null;
-    this.show = { fair: true, vwap: true };
+    // A series that has no button in the legend isn't drawn.
+    this.show = Object.fromEntries(['fair', 'vwap'].map((name) =>
+      [name, legend.querySelector(`[data-series="${name}"]`) !== null]));
     this.layout = null;
     this.fit = true;  // fit the zoom to the data on the next draw
     this.orderBoxes = [];  // the order labels drawn last, for the pointer
@@ -207,7 +212,8 @@ export class PriceChart {
     const liveSlot = Math.floor(view.time / length);
     if (this.fit) {
       // A short history, or a narrow screen, gets fewer and wider candles.
-      this.visible = Math.max(ZOOM.min, Math.min(ZOOM.initial, Math.floor(plot / ROOMY), liveSlot + 1));
+      this.visible = Math.max(ZOOM.min, Math.min(ZOOM.initial, Math.floor(plot / ROOMY),
+        Math.max(liveSlot + 1, (config.least ?? 0) / timeframe)));
       this.fit = false;
     }
     const lastSlot = this.anchor ?? liveSlot;
@@ -284,7 +290,10 @@ export class PriceChart {
       context.fillRect(xOfSlot(hoverSlot) - slotWidth / 2, top, slotWidth, bottom - top);
     }
 
-    this.drawCandles(context, shown, y, volumeTop);
+    this.drawCandles(context, shown, y, overlay?.holdings ? null : volumeTop);
+    if (overlay?.holdings) {
+      this.drawHoldings(context, overlay.holdings, volumeTop);
+    }
 
     // The VWAP, which starts over each day, and the fair value through every bar.
     const dayLength = config.dayLength;
@@ -375,7 +384,7 @@ export class PriceChart {
           `${grouped(shares)} at ${(cost / shares / 100).toFixed(2)}`, side === 'BUY' ? palette.buy : palette.sell]);
       }
     }
-    const time = timeLabel(start, config.dayLength, this.timeframe);
+    const time = timeLabel(start, config, this.timeframe);
     const span = this.timeframe === 1 ? '' : `, ${this.timeframe === 60 ? '1 minute' : `${this.timeframe} seconds`}`;
     const bounds = { left: 4, right: plot - 4, top: top + 4, bottom: bottom - 4 };
     card(context, xOfSlot(start / length), at, bounds, `${time}${span}`, lines);
@@ -394,7 +403,7 @@ export class PriceChart {
     context.globalAlpha = 1;
   }
 
-  // The candles, over their volume along the bottom, scaled to its peak in view.
+  // The candles, over their volume along the bottom, scaled to its peak in view, unless something else is there.
   drawCandles(context, shown, y, volumeTop) {
     const { bottom, slotWidth, xOfSlot, length } = this.layout;
     let body = Math.max(1, Math.round(Math.min(slotWidth * 0.72, 28)));
@@ -410,17 +419,21 @@ export class PriceChart {
     for (const bar of shown) {
       const left = Math.round(xOfSlot(bar[0] / length) - body / 2);
       context.fillStyle = bar[4] >= bar[1] ? palette.buy : palette.sell;
-      const size = Math.max(1, Math.round((bar[5] / loudest) * (bottom - volumeTop - 2)));
-      context.globalAlpha = 0.42;
-      box(left, bottom - size, size, [radius, radius, 0, 0]);
-      context.globalAlpha = 1;
+      if (volumeTop !== null) {
+        const size = Math.max(1, Math.round((bar[5] / loudest) * (bottom - volumeTop - 2)));
+        context.globalAlpha = 0.42;
+        box(left, bottom - size, size, [radius, radius, 0, 0]);
+        context.globalAlpha = 1;
+      }
       const high = Math.round(y(bar[2]));
       context.fillRect(left + (body - wick) / 2, high, wick, Math.max(1, Math.round(y(bar[3])) - high));
       const top = Math.round(y(Math.max(bar[1], bar[4])));
       box(left, top, Math.max(1, Math.round(y(Math.min(bar[1], bar[4]))) - top), radius);
     }
-    context.font = font(11.5);
-    caption(context, `Volume · peak ${compact(loudest)}`, 10, volumeTop + 7, palette.muted);
+    if (volumeTop !== null) {
+      context.font = font(11.5);
+      caption(context, `Volume · peak ${compact(loudest)}`, 10, volumeTop + 7, palette.muted);
+    }
   }
 
   // The crosshair, snapped to the slot under the pointer, with its time on the axis.
@@ -436,7 +449,7 @@ export class PriceChart {
     context.lineTo(plot, crisp(hover.y));
     context.stroke();
     context.setLineDash([]);
-    const label = timeLabel(slot * length, config.dayLength, this.timeframe);
+    const label = timeLabel(slot * length, config, this.timeframe);
     context.font = font(12, 650);
     const width = Math.ceil(context.measureText(label).width) + 14;
     const left = Math.round(Math.min(plot - width, Math.max(0, x - width / 2)));
@@ -454,6 +467,28 @@ export class PriceChart {
     if (this.tools[name].getAttribute('aria-disabled') !== value) {
       this.tools[name].setAttribute('aria-disabled', value);
     }
+  }
+
+  // Who held what, a strip for each side: long in the color of buying and short in that of selling, and fuller the more
+  // they held. Each is given as [time, shares] for every change, up to a last time.
+  drawHoldings(context, holdings, top) {
+    const { plot, bottom, xOfTime } = this.layout;
+    const height = (bottom - top - 2) / holdings.length;
+    holdings.forEach(({ name, changes, until, most }, row) => {
+      const strip = top + row * height;
+      context.fillStyle = palette.hover;
+      context.fillRect(0, strip + 1, plot, height - 3);
+      changes.forEach(([time, shares], index) => {
+        const left = Math.max(0, xOfTime(time));
+        const right = Math.min(plot, xOfTime(changes[index + 1]?.[0] ?? until));
+        if (shares !== 0 && right > left) {
+          context.fillStyle = faded(shares > 0 ? palette.buy : palette.sell, 0.2 + 0.7 * Math.min(1, Math.abs(shares) / most));
+          context.fillRect(left, strip + 1, right - left, height - 3);
+        }
+      });
+      context.font = font(11.5, 650);
+      caption(context, name, 10, strip + height / 2 + 3, palette.text);
+    });
   }
 
   // The visitor's fills: a dot at the price, and a B under the candle or an S over it, one for all of a side's fills in
@@ -616,7 +651,7 @@ export class PriceChart {
     const to = (lastSlot + 1 + RIGHT_PAD) * length;
     let labelEnd = -Infinity;  // where the last label drawn ends, so labels never overprint
     for (let day = Math.floor(from / dayLength) * dayLength; day < to; day += dayLength) {
-      const bands = [
+      const bands = config.bands ?? [
         [day, day + opening, true, 'OPENING AUCTION', 'OPEN'],
         [day + opening + continuous, day + opening + continuous + closing, true, 'CLOSING AUCTION', 'CLOSE'],
         [day + opening + continuous + closing, day + dayLength, false, 'CLOSED', ''],
@@ -661,7 +696,7 @@ export class PriceChart {
     // Day boundaries first, while they are far enough apart to label.
     const days = [];
     context.textAlign = 'center';
-    if ((config.dayLength / length) * slotWidth >= 70) {
+    if (!config.label && (config.dayLength / length) * slotWidth >= 70) {
       for (let day = Math.ceil(from / config.dayLength) * config.dayLength; day <= to; day += config.dayLength) {
         const x = xOfTime(day);
         if (x >= 24 && x <= plot - 24) {
@@ -682,7 +717,8 @@ export class PriceChart {
     context.font = font(11.5);
     context.strokeStyle = palette.grid;
     context.fillStyle = palette.text2;
-    for (let time = Math.ceil(from / stepLength) * stepLength; time <= to; time += stepLength) {
+    const origin = config.origin ?? 0;  // where round times are counted from
+    for (let time = Math.ceil((from - origin) / stepLength) * stepLength + origin; time <= to; time += stepLength) {
       const x = xOfTime(time);
       if (x < 24 || x > plot - 24 || days.some((day) => Math.abs(day - x) < 48)) {
         continue;
@@ -692,7 +728,7 @@ export class PriceChart {
       context.lineTo(crisp(x), bottom);
       context.stroke();
       if (free(x)) {
-        context.fillText(timeLabel(time, config.dayLength, step), x, baseline);
+        context.fillText(timeLabel(time, config, step), x, baseline);
       }
     }
     context.textAlign = 'left';
@@ -766,9 +802,13 @@ export class PriceChart {
     const change = bar ? bar[4] - reference : 0;
     text(fields.change, bar ? `${change >= 0 ? '+' : '−'}${price(Math.abs(change))} (${change >= 0 ? '+' : '−'}${Math.abs((100 * change) / reference).toFixed(2)}%)` : '');
     fields.change.className = `legend-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`;
-    text(fields.fair, price(bar?.[6] ?? view.fair));
-    const vwap = bar ? bar[7] : view.vwap;
-    text(fields.vwap, vwap === null || vwap === undefined ? '–' : (vwap / 100).toFixed(2));
+    if (fields.fair) {
+      text(fields.fair, price(bar?.[6] ?? view.fair));
+    }
+    if (fields.vwap) {
+      const vwap = bar ? bar[7] : view.vwap;
+      text(fields.vwap, vwap === null || vwap === undefined ? '–' : (vwap / 100).toFixed(2));
+    }
   }
 }
 
@@ -786,8 +826,12 @@ function fillsBySlot(fills, length) {
   return [...groups.values()].sort((a, b) => b.slot - a.slot);
 }
 
-// A time on the axis: the day where a day starts, and otherwise the time of day, to the precision the step needs.
-function timeLabel(time, dayLength, step) {
+// A time on the axis, as the market labels its own, or else the day where a day starts and otherwise the time of day, to
+// the precision the step needs.
+function timeLabel(time, { label, dayLength }, step) {
+  if (label) {
+    return label(time);
+  }
   const day = Math.floor(time / dayLength) + 1;
   if (time % dayLength === 0) {
     return `Day ${day}`;

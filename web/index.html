@@ -53,6 +53,9 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 8.5V7a2.5 2.5 0 0 0-2.5-2.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-clear" viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a2 2 0 0 0 2 1.9h4.4a2 2 0 0 0 2-1.9L17 7M10.5 10.5v6M13.5 10.5v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-robot" viewBox="0 0 24 24"><path d="M12 7V4.5M2.8 11.8v3M21.2 11.8v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="3.6" r="1.3" fill="currentColor"/><rect x="4.8" y="7" width="14.4" height="12" rx="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9.4" cy="12.4" r="1.4" fill="currentColor"/><circle cx="14.6" cy="12.4" r="1.4" fill="currentColor"/><path d="M9.6 15.9h4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 19.6a7.3 7.3 0 0 1 14.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V4M8 7.6 12 3.6l4 4M7.5 11H6.8A1.8 1.8 0 0 0 5 12.8v5.4A1.8 1.8 0 0 0 6.8 20h10.4a1.8 1.8 0 0 0 1.8-1.8v-5.4a1.8 1.8 0 0 0-1.8-1.8h-.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   </svg>
 
@@ -65,6 +68,7 @@
       </a>
       <nav class="views" aria-label="Views">
         <a class="view-tab active" href="./" data-view="market" aria-current="page" title="The live market (M)"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>Market</a>
+        <a class="view-tab" href="?view=duel" data-view="duel" title="Three minutes against the AI (D)"><svg class="icon" aria-hidden="true"><use href="#i-robot"/></svg>Duel</a>
         <a class="view-tab" href="?view=terminal" data-view="terminal" title="The engine’s command line (C)"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>Command line</a>
       </nav>
       <div class="topbar-end">
@@ -301,6 +305,198 @@
       </div>
     </main>
 
+    <main id="duel" class="view duel" tabindex="-1" hidden>
+      <section class="duel-start" id="duel-start" aria-labelledby="duel-title">
+        <header class="duel-intro">
+          <h1 id="duel-title">Beat the AI at trading</h1>
+          <p>You and a neural network trade the same simulated stock for three minutes, starting with the same money. Whoever ends with more wins.</p>
+        </header>
+        <form class="panel duel-setup" id="duel-setup">
+          <fieldset class="duel-levels">
+            <legend>Choose your opponent</legend>
+            <label class="level-card">
+              <input type="radio" name="level" value="easy" checked>
+              <span class="level-name">Easy</span>
+              <span class="level-note">Has only just started to learn</span>
+              <span class="level-figure"><b>$480</b> a game on average</span>
+            </label>
+            <label class="level-card">
+              <input type="radio" name="level" value="medium">
+              <span class="level-name">Medium</span>
+              <span class="level-note">The same AI, a little later</span>
+              <span class="level-figure"><b>$940</b> a game on average</span>
+            </label>
+            <label class="level-card">
+              <input type="radio" name="level" value="hard">
+              <span class="level-name">Hard</span>
+              <span class="level-note">After a million practice games</span>
+              <span class="level-figure"><b>$2,140</b> a game on average</span>
+            </label>
+          </fieldset>
+          <div class="duel-go">
+            <button type="submit" class="submit" id="duel-play">Start the duel</button>
+            <p class="duel-market"><span id="duel-market"></span> <button type="button" class="link" id="duel-draw">Draw a new market</button></p>
+          </div>
+        </form>
+        <ul class="duel-rules" aria-label="How it works">
+          <li><h2>The same start</h2><p>You both begin with $100,000 and can hold up to 1,000 shares. You can also sell first, up to 1,000 short, which pays when the price falls.</p></li>
+          <li><h2>The same view</h2><p>The AI reads the order book and prices that you see. It moves at most once a second, though it reacts faster than you can.</p></li>
+          <li><h2>The same closing price</h2><p>When time is up, open orders are cancelled and an auction sets the price that values what you both hold.</p></li>
+        </ul>
+        <p class="duel-tip"><b>Tip</b> Compare the sizes at the two best prices in the order book. When buyers want far more than sellers offer, the price tends to rise next.</p>
+        <p class="duel-notice">The market is simulated: there is no real stock and no real money. Nothing here is financial advice.</p>
+      </section>
+
+      <div class="duel-board" id="duel-board" tabindex="-1" hidden>
+        <h1 class="visually-hidden">Your duel</h1>
+        <section class="panel scoreboard" aria-label="Score">
+          <div class="score you">
+            <svg class="icon" aria-hidden="true"><use href="#i-person"/></svg>
+            <span class="score-who"><b>You</b><span class="score-value" id="you-value">$100,000.00</span></span>
+            <span class="score-gain" id="you-gain">$0.00</span>
+          </div>
+          <div class="score-middle">
+            <span class="duel-clock" id="duel-clock" role="timer" aria-label="Time left">3:00</span>
+            <span class="duel-progress" aria-hidden="true"><i id="duel-progress"></i></span>
+            <span class="duel-lead" id="duel-lead">Even</span>
+          </div>
+          <div class="score ai">
+            <svg class="icon" aria-hidden="true"><use href="#i-robot"/></svg>
+            <span class="score-who"><b id="ai-name">The AI</b><span class="score-value" id="ai-value">$100,000.00</span></span>
+            <span class="score-gain" id="ai-gain">$0.00</span>
+          </div>
+        </section>
+
+        <section class="panel duel-chart-panel">
+          <header class="panel-head">
+            <h2>Price</h2>
+            <span class="auction-status" id="duel-auction" hidden></span>
+            <div class="chart-tools" id="duel-chart-tools" role="group" aria-label="Chart view">
+              <button class="tool pan" type="button" data-move="back" title="Look back (← on the chart)" aria-label="Look back"><svg class="icon turn-left" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+              <button class="tool" type="button" data-move="out" title="Zoom out (↓ on the chart)" aria-label="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+              <button class="tool" type="button" data-move="in" title="Zoom in (↑ on the chart)" aria-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+              <button class="tool pan" type="button" data-move="forward" title="Look forward (→ on the chart)" aria-label="Look forward"><svg class="icon turn-right" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+            </div>
+          </header>
+          <div class="panel-body canvas-wrap chart-body">
+            <canvas id="duel-candles" tabindex="0" role="application" aria-label="Price chart" aria-describedby="chart-keys"></canvas>
+            <div class="chart-legend" id="duel-legend" translate="no">
+              <div class="legend-row">
+                <b class="legend-symbol" data-field="symbol"></b>
+                <span class="legend-chip" data-field="timeframe"></span>
+                <span class="ohlc"><i>O</i><span data-field="open"></span><i>H</i><span data-field="high"></span><i>L</i><span data-field="low"></span><i>C</i><span data-field="close"></span></span>
+                <span class="legend-change" data-field="change"></span>
+                <span class="ohlc"><i>Vol</i><span data-field="volume"></span></span>
+              </div>
+              <div class="legend-row" id="duel-holdings-key" hidden><span class="holdings-key">Below: when each side was <b class="buy">long</b> or <b class="sell">short</b></span></div>
+            </div>
+            <button class="chart-live" id="duel-live" title="Back to live" hidden>Back to live<svg class="icon" aria-hidden="true"><use href="#i-forward"/></svg></button>
+            <div class="duel-countdown" id="duel-countdown" hidden><b id="duel-count">3</b><span>Get ready: Buy and Sell trade at once</span></div>
+          </div>
+        </section>
+
+        <section class="panel duel-book-panel">
+          <header class="panel-head"><h2>Order book</h2></header>
+          <div class="panel-body book" id="duel-book"></div>
+        </section>
+
+        <section class="panel duel-race-panel">
+          <header class="panel-head">
+            <h2>Score</h2>
+            <span class="race-key head-end"><span class="you">You</span><span class="ai">AI</span></span>
+          </header>
+          <div class="panel-body canvas-wrap"><canvas id="duel-race" role="img" aria-label="What you and the AI have made, second by second"></canvas></div>
+        </section>
+
+        <section class="panel duel-tape-panel">
+          <header class="panel-head">
+            <h2>Trades</h2>
+            <span class="panel-note head-end" id="duel-trade-rate"></span>
+          </header>
+          <div class="panel-body tape">
+            <div class="columns"><span>Time left</span><span>Price</span><span>Size</span></div>
+            <ol id="duel-tape" aria-label="Latest trades, newest first"></ol>
+          </div>
+        </section>
+
+        <div class="duel-side" id="duel-side">
+          <section class="panel duel-ticket-panel" aria-labelledby="duel-ticket-title">
+            <header class="panel-head">
+              <h2 id="duel-ticket-title">Trade</h2>
+              <div class="segmented compact head-end" id="duel-kinds" role="radiogroup" aria-label="Order type">
+                <button type="button" data-kind="market" role="radio" title="Trade at once, at the best price there is">Market</button>
+                <button type="button" data-kind="limit" role="radio" title="Trade at your price or better, and wait there for it">Limit</button>
+              </div>
+            </header>
+            <form class="panel-body duel-ticket" id="duel-ticket" autocomplete="off" novalidate>
+              <div class="field">
+                <label class="field-label" for="duel-quantity">Shares</label>
+                <div class="stepper">
+                  <button type="button" data-field="quantity" data-step="-1" tabindex="-1" aria-label="100 shares fewer"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                  <input id="duel-quantity" name="quantity" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="duel-quantity-error" value="300">
+                  <button type="button" data-field="quantity" data-step="1" tabindex="-1" aria-label="100 shares more"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+                </div>
+                <p class="field-error" id="duel-quantity-error" hidden></p>
+              </div>
+              <div class="chips" role="group" aria-label="Fill in the shares">
+                <button type="button" data-shares="100">100</button>
+                <button type="button" data-shares="300">300</button>
+                <button type="button" data-shares="500">500</button>
+                <button type="button" data-shares="1000">1,000</button>
+              </div>
+              <div class="field" id="duel-price-field" hidden>
+                <label class="field-label" for="duel-price">Limit price</label>
+                <div class="stepper">
+                  <button type="button" data-field="price" data-step="-1" tabindex="-1" aria-label="Lower the price"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                  <input id="duel-price" name="price" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="duel-price-error">
+                  <button type="button" data-field="price" data-step="1" tabindex="-1" aria-label="Raise the price"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+                </div>
+                <p class="field-error" id="duel-price-error" hidden></p>
+              </div>
+              <div class="trade-buttons">
+                <button type="button" class="trade-button buy" data-side="BUY" title="Buy (B)"><b>Buy</b><span id="duel-buy-note"></span></button>
+                <button type="button" class="trade-button sell" data-side="SELL" title="Sell (S)"><b>Sell</b><span id="duel-sell-note"></span></button>
+              </div>
+              <div class="holding">
+                <div class="holding-row">
+                  <span class="holding-words"><span class="field-label">You hold</span><b id="duel-position">No shares</b></span>
+                  <span class="holding-worth" id="duel-worth"></span>
+                </div>
+                <div class="holding-gauge" aria-hidden="true"><i id="duel-gauge"></i></div>
+                <button type="button" class="button" id="duel-close" title="Trade out of it at once (F)" disabled>Close position</button>
+              </div>
+            </form>
+          </section>
+          <section class="panel duel-orders-panel" aria-labelledby="duel-orders-title">
+            <header class="panel-head">
+              <h2 id="duel-orders-title">Open orders</h2>
+              <button class="text-button head-end" type="button" id="duel-cancel-all" title="Cancel all of them (X)" hidden>Cancel all</button>
+            </header>
+            <div class="panel-body account-table" id="duel-orders"></div>
+          </section>
+        </div>
+
+        <section class="panel duel-result" id="duel-result" tabindex="-1" aria-labelledby="duel-verdict" hidden>
+          <p class="result-kicker" id="result-kicker"></p>
+          <h2 id="duel-verdict"></h2>
+          <dl class="result-lines">
+            <div class="you"><dt>You made</dt><dd id="result-you"></dd></div>
+            <div class="ai"><dt id="result-ai-name">The AI made</dt><dd id="result-ai"></dd></div>
+            <div><dt>Closing price</dt><dd id="result-close"></dd></div>
+          </dl>
+          <p class="result-squares" id="result-squares" role="img"></p>
+          <p class="result-remark" id="result-remark"></p>
+          <button type="button" class="submit" id="duel-share"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg><span>Share your result</span></button>
+          <div class="result-actions">
+            <button type="button" class="button" id="duel-rematch" title="The same market and opponent again">Rematch</button>
+            <button type="button" class="button" id="duel-fresh">New duel</button>
+          </div>
+          <p class="duel-notice">The market is simulated. Nothing here is financial advice.</p>
+        </section>
+      </div>
+      <p class="visually-hidden" id="duel-announcer" role="status"></p>
+    </main>
+
     <main id="terminal" class="view terminal" tabindex="-1" hidden>
       <h1 class="visually-hidden">Command line</h1>
       <aside class="panel examples-panel" aria-label="Examples">
@@ -334,11 +530,12 @@
 
     <footer class="statusbar">
       <span class="status-item"><span class="dot" id="engine-dot"></span><span id="engine-state">Engine starting</span></span>
-      <span class="status-item">seed <b id="seed">–</b></span>
-      <span class="status-item"><b id="requests">0</b> requests</span>
-      <span class="status-item"><b id="trades">0</b> trades</span>
-      <span class="status-item"><b id="auctions">0</b> auction crosses</span>
-      <span class="status-item"><b id="resting">0</b> resting orders</span>
+      <span class="status-item of-market">seed <b id="seed">–</b></span>
+      <span class="status-item of-market"><b id="requests">0</b> requests</span>
+      <span class="status-item of-market"><b id="trades">0</b> trades</span>
+      <span class="status-item of-market"><b id="auctions">0</b> auction crosses</span>
+      <span class="status-item of-market"><b id="resting">0</b> resting orders</span>
+      <span class="status-item of-duel">Simulated market, not financial advice</span>
       <span class="status-item end">
         <svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>
         <button id="rate" class="link" title="Measure again">measuring…</button>&nbsp;requests/s in this browser, agents included

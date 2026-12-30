@@ -112,12 +112,13 @@ Nothing was adjusted for these, for anyone:
 
 **It learned this market, not trading in general.** Its lead holds with more volatility and more news, which change how far the price moves but not how it gets there.
 
-With one market maker it has no real lead. In 26 of those 10,000 games it made $11,000 to $102,000, because the last buyer had left the book and its bid, meant to be a few ticks behind the best one, became a bid of one cent, which a market order then filled. Without those games it makes 1,328 ± 12, which is 15 ± 15 less than the forecast. That was a bug, found by this test and fixed since. It can't have touched the first table, whose best game is worth $4,874, and in 2,160,000 looks at the book of the market it trained in, neither side was ever empty. The table above still shows what was measured.
+With one market maker it has no real lead. In 26 of those 10,000 games it made $11,000 to $102,000, because the last buyer had left the book and its bid, meant to be a few ticks behind the best one, became a bid of one cent, which a market order then filled. Without those games it makes 1,328 ± 12, which is 15 ± 15 less than the forecast. That was a bug, found by this test and fixed since; duels now also refuse anyone's orders more than 5% from the last trade, as exchanges do. It can't have touched the first table, whose best game is worth $4,874, and in 2,160,000 looks at the book of the market it trained in, neither side was ever empty. The table above still shows what was measured.
 
 And where somebody picks off old orders at once, as in real markets, it loses money. The book then no longer gives away where the price is heading, which is what it, the forecast, and the one-line rule all live on. Nobody makes more than a few dollars there.
 
 ## Limits
 
+- **It reacts at once, which nobody can.** Every move here reaches the market the moment its maker looks at it. If moves arrive half a second later, about what a person needs to see something and press a key, Hard makes $1,293 ± 38 a game instead of $2,139 ± 40, and if they arrive a second later, $701 ± 39 (on 1,000 of the progress markets). By then the linear forecast, which changes its mind less often, does better than Hard. Nothing was trained or tuned for such a delay, so this says what speed is worth to them as they are, not which would decide better without it.
 - **The edge is this simulator's**, as the last row shows. The duel keeps the market without anyone picking off old orders because a game in the other one would be luck.
 - **There are no fees.** At 0.3 cents a share, for example, the AI's trading would cost it about $200 a game, and the forecast's about $54.
 - **The strongest rival is simple.** A better forecast, such as a small network trained on the same numbers, might close part of the gap.

@@ -4,9 +4,11 @@ import { element, rowHeight, sizeOf, text } from './dom.js';
 import { clock, grouped, price } from './format.js';
 
 export class TapeView {
-  constructor(list, rate) {
+  // `stamp` writes a print's time, which is the time of day unless it says otherwise.
+  constructor(list, rate, stamp = clock) {
     this.list = list;
     this.rate = rate;
+    this.stamp = stamp;
     this.newest = null;  // the ID of the newest print shown
     this.row = rowHeight();
   }
@@ -48,7 +50,7 @@ export class TapeView {
     const row = element('li', `print ${aggressor}${animate ? ' new' : ''}${mine ? ' mine' : ''}`);
     row.dataset.id = id;
     if (aggressor === 'X') {
-      row.title = `Auction uncross at ${clock(time, daySeconds, 2)}: ${grouped(fills)} fills at one price`;
+      row.title = `Auction uncross at ${this.stamp(time, daySeconds, 2)}: ${grouped(fills)} fills at one price`;
       row.innerHTML = `<span class="cross-tag">Uncross</span><span class="px">${price(tradePrice)}</span>` +
         `<span class="size">${grouped(size)}</span>`;
       return row;
@@ -59,7 +61,7 @@ export class TapeView {
     }
     row.title = `${aggressor === 'B' ? 'A buyer' : 'A seller'} took ${grouped(size)} at ${price(tradePrice)}${
       mine ? `: you ${mine === 'B' ? 'bought' : 'sold'}` : ''}`;
-    row.innerHTML = `<span class="time">${clock(time, daySeconds, 2)}</span><span class="px">${price(tradePrice)}</span>` +
+    row.innerHTML = `<span class="time">${this.stamp(time, daySeconds, 2)}</span><span class="px">${price(tradePrice)}</span>` +
       `<span class="size">${grouped(size)}</span>`;
     return row;
   }

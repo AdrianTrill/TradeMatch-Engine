@@ -43,6 +43,7 @@
   --auction-fill: #f6b93b;
   --fair: #c084fc;
   --vwap: #38bdf8;
+  --ai: #fb923c;
   --grid: rgba(148, 163, 184, 0.11);
   --crosshair: rgba(226, 232, 240, 0.4);
   --panel-sheen: rgba(255, 255, 255, 0.018);
@@ -86,6 +87,7 @@
   --auction-fill: #ca8a04;
   --fair: #9333ea;
   --vwap: #0369a1;
+  --ai: #b93e0a;
   --grid: rgba(15, 23, 42, 0.085);
   --crosshair: rgba(15, 23, 42, 0.32);
   --panel-sheen: rgba(255, 255, 255, 0);
@@ -1442,11 +1444,11 @@ canvas:focus-visible,
 }
 
 .tape .columns,
-#tape li {
+.tape li {
   grid-template-columns: 1.2fr 1fr 1fr;
 }
 
-#tape {
+.tape ol {
   flex: 1;
   min-height: 0;
   margin: 0;
@@ -1455,7 +1457,7 @@ canvas:focus-visible,
   list-style: none;
 }
 
-#tape li {
+.tape li {
   position: relative;
   display: grid;
   align-items: center;
@@ -1463,15 +1465,15 @@ canvas:focus-visible,
   padding: 0 14px;
 }
 
-#tape li span {
+.tape li span {
   position: relative;
 }
 
-#tape li span:not(:first-child) {
+.tape li span:not(:first-child) {
   text-align: right;
 }
 
-#tape .time {
+.tape .time {
   color: var(--muted);
 }
 
@@ -2906,6 +2908,689 @@ kbd {
   color: var(--faint);
 }
 
+/* Duel ----------------------------------------------------------------------------------------------------------- */
+
+.view.duel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  scroll-margin-top: calc(56px + env(safe-area-inset-top));
+}
+
+.of-duel,
+:root[data-view="duel"] .of-market {
+  display: none;
+}
+
+:root[data-view="duel"] .of-duel {
+  display: inline;
+}
+
+/* Choosing an opponent. */
+.duel-start {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: min(960px, 100%);
+  margin: auto;
+  padding: 36px 16px;
+}
+
+.duel-intro {
+  text-align: center;
+}
+
+.duel-intro h1 {
+  margin: 0 0 10px;
+  font-size: clamp(28px, 4.4vw, 42px);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.duel-intro p {
+  max-width: 58ch;
+  margin: 0 auto;
+  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.duel-setup {
+  gap: 16px;
+  padding: 18px;
+}
+
+.duel-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.duel-levels legend {
+  margin-bottom: 10px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.level-card {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 4px;
+  padding: 14px 44px 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.level-card:hover {
+  border-color: var(--accent);
+}
+
+.level-card:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.level-card:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.level-card input {
+  position: absolute;
+  top: 15px;
+  right: 14px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  outline: 0;
+  accent-color: var(--accent-strong);
+}
+
+.level-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.level-note {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.level-figure {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.level-figure b {
+  color: var(--text);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.duel-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+
+.duel-go .submit,
+.duel-result .submit {
+  position: static;
+  background: linear-gradient(180deg, var(--accent-strong), color-mix(in srgb, var(--accent-strong) 88%, black));
+  box-shadow: 0 12px 26px -14px var(--accent-strong);
+  color: var(--on-accent);
+}
+
+.duel-go .submit {
+  min-width: 190px;
+  min-height: 46px;
+  font-size: 15px;
+}
+
+.duel-market {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.duel-rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+}
+
+.duel-rules h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.duel-rules p,
+.duel-tip {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.duel-tip {
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.duel-tip b {
+  margin-right: 6px;
+  color: var(--accent);
+}
+
+.duel-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.duel-start > .duel-notice {
+  text-align: center;
+}
+
+/* The game. */
+.duel-board {
+  display: grid;
+  flex: 1;
+  gap: var(--gap);
+  min-height: 0;
+  padding: var(--gap);
+  outline: 0;
+  grid-template-areas:
+    "score score score"
+    "chart book side"
+    "race tape side";
+  grid-template-columns: minmax(0, 1fr) 292px 312px;
+  grid-template-rows: auto minmax(0, 1.9fr) minmax(0, 1fr);
+}
+
+.duel-chart-panel {
+  grid-area: chart;
+}
+
+.duel-book-panel {
+  grid-area: book;
+}
+
+.duel-race-panel {
+  grid-area: race;
+}
+
+.duel-tape-panel {
+  grid-area: tape;
+}
+
+.duel-side,
+.duel-result {
+  grid-area: side;
+}
+
+.duel-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+  min-height: 0;
+}
+
+.scoreboard {
+  display: grid;
+  grid-area: score;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 10px 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An icon, and beside it who it is and what their account is worth, over what they have made. */
+.score {
+  display: grid;
+  align-items: center;
+  grid-template-areas:
+    "icon who"
+    "icon gain";
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+}
+
+.score .icon {
+  grid-area: icon;
+  width: 38px;
+  height: 38px;
+  padding: 7px;
+  border-radius: 11px;
+}
+
+.score.you .icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.score.ai .icon {
+  background: color-mix(in srgb, var(--ai) 15%, transparent);
+  color: var(--ai);
+}
+
+.score.ai {
+  grid-template-areas:
+    "who icon"
+    "gain icon";
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: right;
+}
+
+.score-who {
+  display: flex;
+  grid-area: who;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.score-who b {
+  font-weight: 650;
+}
+
+.score.ai .score-who {
+  flex-direction: row-reverse;
+}
+
+.score-gain {
+  grid-area: gain;
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.score-gain.up,
+.holding-worth.up,
+.result-lines .up {
+  color: var(--buy);
+}
+
+.score-gain.down,
+.holding-worth.down,
+.result-lines .down {
+  color: var(--sell);
+}
+
+.score-value {
+  color: var(--muted);
+}
+
+.score-middle {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+.duel-clock {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.duel-clock.late {
+  color: var(--sell);
+}
+
+.duel-progress {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.duel-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+.duel-lead {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.duel-lead.you,
+.race-key .you {
+  color: var(--accent);
+}
+
+.duel-lead.ai,
+.race-key .ai {
+  color: var(--ai);
+}
+
+.holdings-key {
+  color: var(--text-2);
+}
+
+.holdings-key .buy {
+  color: var(--buy);
+}
+
+.holdings-key .sell {
+  color: var(--sell);
+}
+
+.race-key {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.race-key span::before {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: currentColor;
+  content: "";
+  vertical-align: middle;
+}
+
+.duel-countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--text-2);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.duel-countdown b {
+  color: var(--text);
+  font-size: 84px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+/* Trading. */
+.duel-ticket-panel {
+  flex: none;
+}
+
+.duel-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+}
+
+.trade-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.trade-button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  min-height: 58px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 11px;
+  font-variant-numeric: tabular-nums;
+  transition: filter 0.15s, transform 0.1s, opacity 0.15s;
+}
+
+.trade-button.buy {
+  background: var(--buy-fill);
+  color: var(--on-buy);
+}
+
+.trade-button.sell {
+  background: var(--sell-fill);
+  color: var(--on-sell);
+}
+
+.trade-button b {
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.trade-button span {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trade-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.trade-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.trade-button:disabled {
+  opacity: 0.45;
+}
+
+.holding {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.holding-row {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.holding-words {
+  display: grid;
+  gap: 2px;
+}
+
+.holding-words b,
+.holding-worth {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* From the middle: short to the left, long to the right, and full at a thousand shares. */
+.holding-gauge {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) center / 2px 100% no-repeat, var(--border);
+}
+
+.holding-gauge i {
+  position: absolute;
+  inset: 0 0 0 50%;
+  background: var(--buy);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.holding-gauge i.short {
+  background: var(--sell);
+}
+
+.holding .button {
+  justify-content: center;
+}
+
+.holding .button:disabled {
+  opacity: 0.5;
+}
+
+/* Under the ticket, where the open orders seldom reach, and clear of both charts. */
+:root[data-view="duel"] .toasts {
+  right: calc(20px + env(safe-area-inset-right));
+}
+
+:root[data-view="duel"] .toast {
+  max-width: min(292px, calc(100vw - 32px));
+}
+
+.duel-orders-panel {
+  flex: 1;
+  min-height: 120px;
+}
+
+/* The result, in the ticket's place. */
+.duel-result {
+  scroll-margin-top: calc(152px + env(safe-area-inset-top));  /* clear of the score */
+  gap: 12px;
+  padding: 18px 16px;
+  overflow-y: auto;
+  outline: 0;
+}
+
+.duel-result > * {
+  flex: none;
+}
+
+.result-kicker {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.duel-result h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.result-lines {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-lines div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 9px 12px;
+  background: var(--surface-raised);
+}
+
+.result-lines dt {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.result-lines dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.result-squares {
+  display: flex;
+  gap: 3px;
+  margin: 0;
+}
+
+.result-squares i {
+  flex: 1;
+  max-width: 22px;
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+
+.result-squares .you {
+  background: var(--buy);
+}
+
+.result-squares .ai {
+  background: var(--sell);
+}
+
+.result-remark {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.duel-result .submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.result-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.result-actions .button {
+  justify-content: center;
+  height: 38px;
+  padding: 0 8px;
+}
+
 /* Smaller screens ------------------------------------------------------------------------------------------------ */
 
 /* Large screens hold the whole terminal in the window; smaller ones scroll. */
@@ -2937,6 +3622,128 @@ kbd {
   }
 }
 
+/* The choice of an opponent may be taller than the window, and scrolls with the page. */
+:root[data-view="duel"] .app:has(.duel-board[hidden]) {
+  height: auto;
+}
+
+/* A duel fits the window wherever it can: nobody should have to scroll for a button with the clock running. */
+@media (min-width: 960px) and (min-height: 560px) {
+  :root[data-view="duel"] .app:has(.duel-board:not([hidden])) {
+    height: 100dvh;
+  }
+}
+
+@media (max-width: 1279px) {
+  .duel-board {
+    grid-template-columns: minmax(0, 1fr) 232px 292px;
+  }
+}
+
+/* Where it can't, the ticket is beside the chart, and the score stays in sight while the rest scrolls. */
+@media (max-width: 959px), (max-height: 559px) {
+  .duel-board {
+    grid-template-areas:
+      "score score score"
+      "chart chart side"
+      "book tape side"
+      "race race race";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 292px;
+    grid-template-rows: auto 300px 380px 220px;
+  }
+
+  .scoreboard {
+    position: sticky;
+    top: calc(56px + env(safe-area-inset-top) + 6px);
+    z-index: 10;
+  }
+}
+
+/* A short window puts each score on one line and tightens the ticket. */
+@media (min-width: 861px) and (max-height: 799px) {
+  .scoreboard {
+    padding-block: 6px;
+  }
+
+  .score {
+    grid-template-areas: "icon who gain";
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .score.ai {
+    grid-template-areas: "gain who icon";
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .score .icon {
+    width: 30px;
+    height: 30px;
+    padding: 5px;
+    border-radius: 9px;
+  }
+
+  .score-value {
+    display: none;
+  }
+
+  .score-gain {
+    font-size: 20px;
+  }
+
+  .score-middle {
+    align-items: baseline;
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: end;
+  }
+
+  .duel-clock {
+    font-size: 24px;
+  }
+
+  .duel-progress {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .duel-board .panel-head {
+    min-height: 36px;
+  }
+
+  .duel-ticket {
+    gap: 7px;
+    padding-block: 9px 12px;
+  }
+
+  .duel-ticket .stepper {
+    height: 34px;
+  }
+
+  .duel-ticket .chips button {
+    height: 25px;
+  }
+
+  .trade-button {
+    min-height: 50px;
+  }
+
+  .holding {
+    gap: 6px;
+    padding-top: 9px;
+  }
+
+  .duel-side {
+    overflow-y: auto;
+  }
+
+  .duel-orders-panel {
+    min-height: 80px;
+  }
+
+  .duel-result {
+    gap: 10px;
+    padding-block: 14px;
+  }
+}
+
 @media (max-width: 1100px) {
   .live-badge .faint {
     display: none;
@@ -2949,6 +3756,18 @@ kbd {
     flex-direction: row;
     align-items: center;
     gap: 18px;
+  }
+}
+
+/* During the game on a small screen, they go over the chart's oldest candles, clear of the newest and of the buttons. */
+@media (max-width: 860px), (max-height: 559px) {
+  :root[data-view="duel"]:has(.duel-board:not([hidden], [data-stage="finished"])) .toasts {
+    top: calc(152px + env(safe-area-inset-top));
+    right: auto;
+    bottom: auto;
+    left: calc(16px + env(safe-area-inset-left));
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 
@@ -3034,9 +3853,112 @@ kbd {
     --gap: 8px;
   }
 
-  .topbar {
+  .duel-start {
+    gap: 18px;
+    padding-block: 22px;
+  }
+
+  .duel-levels,
+  .duel-rules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .duel-rules {
     gap: 12px;
+  }
+
+  .duel-go .submit {
+    width: 100%;
+  }
+
+  .duel-board {
+    grid-template-areas:
+      "score score"
+      "chart chart"
+      "book side"
+      "race race"
+      "tape tape";
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+    grid-template-rows: auto 236px auto 200px 260px;
+  }
+
+  /* The result comes before the chart, where the thumb already is. */
+  .duel-board[data-stage="finished"] {
+    grid-template-areas:
+      "score score"
+      "side side"
+      "chart chart"
+      "race race"
+      "book tape";
+    grid-template-rows: auto auto 300px 220px 420px;
+  }
+
+  .scoreboard {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 10px;
+    padding: 8px 12px;
+  }
+
+  .score,
+  .score.ai {
+    grid-template-areas: "who" "gain";
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .score .icon,
+  .score-value {
+    display: none;
+  }
+
+  .score-gain {
+    font-size: 17px;
+  }
+
+  .duel-clock {
+    font-size: 24px;
+  }
+
+  .duel-lead {
+    font-size: 11px;
+  }
+
+  .duel-ticket {
+    padding: 10px;
+  }
+
+  .duel-side .chips {
+    gap: 4px;
+  }
+
+  /* On a small screen the chart is worth more than its heading. */
+  .duel-chart-panel .panel-head {
+    display: none;
+  }
+
+  .duel-orders-panel:has([data-shape="empty"]) {
+    display: none;
+  }
+
+  .duel-book-panel .orders,
+  .duel-book-panel .columns span:last-child,
+  .duel-book-panel .mid-note {
+    display: none;
+  }
+
+  .duel-book-panel :is(.level, .columns) {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .topbar {
+    gap: 8px;
     padding: 0 10px;
+  }
+
+  /* The tabs give way before the buttons beside them do. */
+  .views {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .wordmark span,
@@ -3173,8 +4095,70 @@ kbd {
     display: none;
   }
 
+  .view-tab {
+    padding: 0 8px;
+  }
+
   .topbar-end .button {
     padding: 0 9px;
+  }
+}
+
+/* A phone on its side has room for the ticket beside the chart. */
+@media (min-width: 600px) and (max-width: 860px) and (max-height: 559px) {
+  .duel-board,
+  .duel-board[data-stage="finished"] {
+    grid-template-areas:
+      "score score"
+      "chart side"
+      "book side"
+      "race race"
+      "tape tape";
+    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-rows: auto 236px minmax(280px, auto) 200px 260px;
+  }
+}
+
+@media (max-width: 380px) {
+  .brand {
+    display: none;
+  }
+}
+
+/* The narrowest phones, and a page zoomed in to 400%. */
+@media (max-width: 340px) {
+  .topbar {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+
+  .view-tab {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+
+  .scoreboard {
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr);
+    gap: 6px;
+    padding-inline: 10px;
+  }
+
+  .score-gain {
+    font-size: 15px;
+  }
+
+  .duel-lead {
+    text-align: center;
+    white-space: normal;
+  }
+
+  #duel-ticket-title {
+    display: none;
+  }
+
+  .duel-side .chips {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr 1fr;
   }
 }
 

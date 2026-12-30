@@ -166,6 +166,91 @@ market.delete();
   }
 }
 
+// A duel: the page is told what a player may know and no more, both sides are scored every second, and the score can be
+// worked out again from what the player did.
+{
+  const problems = [];
+  const hidden = /fair|ai_fills|"cash"/;
+  const duel = new tradematch.LiveDuel(42, 'hard');
+  const look = (since = Infinity) => {
+    const text = duel.snapshot(10, since);
+    if (hidden.test(text)) {
+      problems.push(`the page should not be told of ${text.match(hidden)[0]} during a duel`);
+    }
+    return JSON.parse(text);
+  };
+  const start = look(-1);
+  if (start.left !== 180e9 || !start.open || start.you.value !== 10_000_000 || start.ai.value !== 10_000_000 ||
+      start.bids.length < 5 || start.asks.length < 5 || start.candles.length < 5 || start.trades.length < 20 ||
+      !start.candles.every((candle) => candle.length === 6)) {
+    problems.push(`the start: ${JSON.stringify(start).slice(0, 200)}`);
+  }
+  if (duel.result() !== 'null') {
+    problems.push('there should be no result before the end');
+  }
+
+  // Three minutes of a visitor who buys at once, rests an offer and moves it, cancels one, and gets some things wrong.
+  const fills = [];
+  const answers = [];
+  for (let second = 0; second < 180; second += 1) {
+    const view = look();
+    fills.push(...view.fills);
+    if (second % 20 === 5) {
+      answers.push(JSON.parse(duel.send(second % 40 === 5 ? 'BUY' : 'SELL', 500, 0)));
+    } else if (second % 20 === 8) {
+      answers.push(JSON.parse(duel.send('SELL', 300, view.asks[0][0] + 1)));
+    } else if (second % 20 === 10 && view.orders.length > 0) {
+      answers.push(JSON.parse(duel.move(view.orders[0][0], view.asks[0][0])));
+    } else if (second % 20 === 15 && view.orders.length > 0) {
+      answers.push(JSON.parse(duel.cancel(view.orders[0][0])));
+    }
+    duel.step(100);
+  }
+  for (const [answer, words] of [[duel.send('BUY', 5_000, 0), '2,000'], [duel.send('BUY', 100, 1), 'over'],
+    [duel.cancel(1), 'no open order'], [duel.move(1, 10_000), 'no open order']]) {
+    if (/"(accepted|done)":true/.test(answer) || !answer.includes(words)) {
+      problems.push(`this should be refused with "${words}": ${answer}`);
+    }
+  }
+  const bell = look();
+  fills.push(...bell.fills);
+  duel.step(1_000);
+  const end = look();
+  const result = JSON.parse(duel.result());
+  const scores = JSON.parse(duel.scores());
+  const cash = fills.reduce((sum, [, , , , side, price, quantity]) => sum + (side === 'BUY' ? -1 : 1) * price * quantity, 0);
+  const held = fills.reduce((sum, [, , , , side, , quantity]) => sum + (side === 'BUY' ? quantity : -quantity), 0);
+  if (bell.open || bell.finished || bell.orders.length > 0 || !end.finished || !(result.close > 0) ||
+      scores.length !== 181 || scores[0].join() !== '10000000,10000000' ||
+      scores.at(-1).join() !== `${result.you.value},${result.ai.value}` || end.you.value !== result.you.value ||
+      result.you.position !== held || 10_000_000 + cash + held * result.close !== result.you.value ||
+      result.ai_fills.length < 50) {
+    problems.push(`the end: ${JSON.stringify({ ...result, ai_fills: result.ai_fills.length, held, cash })}`);
+  }
+
+  // The server will do this: play the same game again from the seed, the level, and the record alone.
+  const record = JSON.parse(duel.record());
+  const again = JSON.parse(tradematch.replayDuel(42, 'hard', record));
+  const kinds = new Set(record.map(([kind]) => kind));
+  if (again.you !== result.you.value || again.ai !== result.ai.value || again.close !== result.close || kinds.size !== 4) {
+    problems.push(`the replay: ${JSON.stringify(again)} of ${record.length} things done, against ${JSON.stringify(result.you)}`);
+  }
+  for (const forged of [[...record].reverse(), [['B', 10, 5_000, 0]], [['?', 1]], 'nonsense', [['B', 18_000, 100, 0]],
+    Array(1_001).fill(['B', 1, 1, 0])]) {
+    if (!JSON.parse(tradematch.replayDuel(42, 'hard', forged)).error) {
+      problems.push(`a record that can't be a game's was played: ${JSON.stringify(forged).slice(0, 60)}`);
+    }
+  }
+  duel.delete();
+  if (problems.length === 0) {
+    console.log(`[PASS] duel: a visitor ends with ${result.you.value / 100} and the AI with ${result.ai.value / 100}, ` +
+      `and ${record.length} recorded actions give the same again`);
+  } else {
+    failures += 1;
+    console.log(`[FAIL] duel: ${problems.slice(0, 4).join('; ')}`);
+  }
+}
+
 const terminal = new tradematch.Terminal();
 const reply = terminal.run('add ACME') + terminal.run('buy ACME 10 @ 100.00');
 const help = terminal.run('help');

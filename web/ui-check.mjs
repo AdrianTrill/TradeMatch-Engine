@@ -99,6 +99,18 @@ async function screenshot(name) {
   }
 }
 
+// Lets the checks wind the page's clock forward, which is the one the duel goes by.
+await page.evaluateOnNewDocument(() => {
+  let ahead = 0;
+  const now = performance.now.bind(performance);
+  const nextFrame = window.requestAnimationFrame.bind(window);
+  performance.now = () => now() + ahead;
+  window.requestAnimationFrame = (draw) => nextFrame(() => draw(performance.now()));
+  window.wind = (milliseconds) => {
+    ahead += milliseconds;
+  };
+});
+
 await page.setViewport({ width: 1440, height: 900 });
 await page.goto(`${site}?seed=7&skip=30`, { waitUntil: 'load' });
 await check('the engine starts', async () => {
@@ -109,7 +121,7 @@ await screenshot('market-desktop');
 
 await check('the order book shows both sides', async () => {
   const sides = await page.evaluate(() => ['ask', 'bid'].map((side) =>
-    [...document.querySelectorAll(`.level.${side} .px`)].filter((node) => node.textContent !== '').length));
+    [...document.querySelectorAll(`#book .level.${side} .px`)].filter((node) => node.textContent !== '').length));
   expect(sides[0] >= 5 && sides[1] >= 5, `${sides[0]} asks and ${sides[1]} bids shown`);
   return `${sides[1]} bid levels and ${sides[0]} ask levels`;
 });
@@ -172,12 +184,12 @@ await check('the order book groups prices and reads out a sweep', async () => {
   await page.click('#grouping-button');
   await page.click('#grouping .menu-item:nth-child(3)');
   await sleep(150);
-  const prices = await page.$$eval('.level .px', (cells) => cells.map((cell) => cell.textContent).filter(Boolean));
+  const prices = await page.$$eval('#book .level .px', (cells) => cells.map((cell) => cell.textContent).filter(Boolean));
   expect(prices.length > 0 && prices.every((text) => Math.round(Number(text) * 100) % 10 === 0),
     `grouped prices: ${prices.slice(0, 4)}`);
-  await page.hover('.level.bid:nth-child(3)');
+  await page.hover('#book .level.bid:nth-child(3)');
   await sleep(150);
-  const tooltip = await page.$eval('.book-tooltip', (node) => (node.hidden ? '' : node.textContent));
+  const tooltip = await page.$eval('#book-tooltip', (node) => (node.hidden ? '' : node.textContent));
   expect(tooltip.includes('Selling down to') && tooltip.includes('Average price'), `tooltip: ${tooltip}`);
   await page.mouse.move(5, 5);
   await page.click('#grouping-button');
@@ -190,11 +202,11 @@ await check('a visitor trades against the agents', async () => {
   await page.click('#play');
   try {
     // A bid picked from the book rests, and shows in the open orders, the book, and on the chart.
-    await page.click('.level.bid:nth-child(3)');
+    await page.click('#book .level.bid:nth-child(3)');
     await page.click('#submit');
     await sleep(200);
     expect((await read('[data-count="open"]')) === '1', 'the resting bid should be an open order');
-    expect(await page.$('.level.bid.mine') !== null, 'the book should mark the bid');
+    expect(await page.$('#book .level.bid.mine') !== null, 'the book should mark the bid');
     // A market order takes the offers at once, and its fills build a position.
     await page.click('[data-type="MARKET"]');
     await page.click('[data-shares="1000"]');
@@ -247,7 +259,7 @@ await check('the ticket keeps its figures when a label is clicked, and says what
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await page.click('.level.bid:nth-child(4)');
+  await page.click('#book .level.bid:nth-child(4)');
   await page.click('#submit');
   await sleep(100);
   expect((await read('#quantity-error')).includes('whole number') && (await focused()) === 'quantity',
@@ -263,7 +275,7 @@ await check('a new market asks first while something is at stake', async () => {
     Math.random = () => 0.0000115;  // the dice throw seed 11
   });
   await page.click('#play');  // paused, the agents can't fill the order the question is about
-  await page.click('.level.bid:nth-child(6)');
+  await page.click('#book .level.bid:nth-child(6)');
   await page.click('#submit');
   await shows('[data-count="open"]', '1');
   await page.click('#reseed');
@@ -340,16 +352,145 @@ await check('menus, choices, and the order book work from the keyboard', async (
     'the right arrow should choose the next order type');
   await page.keyboard.press('Home');
   // The book is one stop in the tab order; the arrow keys move through its levels.
-  expect((await page.$$eval('.level', (levels) => levels.filter((level) => level.tabIndex === 0).length)) === 1,
+  expect((await page.$$eval('#book .level', (levels) => levels.filter((level) => level.tabIndex === 0).length)) === 1,
     'one level of the book should be a tab stop');
   await page.click('#play');
-  await page.focus('.level[tabindex="0"]');
+  await page.focus('#book .level[tabindex="0"]');
   await page.keyboard.press('ArrowDown');
   const picked = await page.evaluate(() => document.activeElement.querySelector('.px').textContent);
   await page.keyboard.press('Enter');
   await page.click('#play');
   const limit = await page.$eval('#price', (input) => input.value);
   expect(picked !== '' && limit === picked, `Enter should pick ${picked}, but the limit is ${limit}`);
+});
+
+// The duel's clock is the visitor's own. Winding it forward plays the three minutes in a moment.
+const wind = async (seconds) => {
+  await page.evaluate((milliseconds) => window.wind(milliseconds), seconds * 1000);
+  await sleep(250);
+};
+const cents = (text) => Math.round(Number(text.replace(/[+$,]/g, '').replace('−', '-')) * 100);
+
+await check('a duel starts against the level chosen, and shows no fair value', async () => {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('d');
+  await page.waitForSelector('#duel-start:not([hidden])', { timeout: 5_000 });
+  expect((await read('#duel-start > .duel-notice')).includes('financial advice'), 'the page should say this is no advice');
+  await page.focus('input[value="easy"]');
+  await page.keyboard.press('ArrowRight');
+  await page.click('#duel-play');
+  await page.waitForSelector('#duel-board[data-stage="countdown"]', { timeout: 5_000 });
+  expect(await page.$eval('.trade-button.buy', (button) => button.disabled), 'nobody should trade before the start');
+  await wind(3);
+  await page.waitForSelector('#duel-board[data-stage="playing"]', { timeout: 5_000 });
+  expect((await read('#ai-name')) === 'Medium AI', `the opponent: ${await read('#ai-name')}`);
+  expect(!/fair/i.test(await read('#duel')), 'the hidden fair value should not be on the page');
+  const levels = await page.$$eval('#duel-book .level .px', (cells) => cells.filter((cell) => cell.textContent).length);
+  expect(levels >= 10, `the order book shows ${levels} levels`);
+  await screenshot('duel');
+});
+
+await check('a player trades at once, rests an order and cancels it, and is held to the limit', async () => {
+  const holds = () => read('#duel-position');
+  await page.click('#duel-ticket [data-shares="500"]');
+  await page.click('.trade-button.buy');
+  await sleep(100);
+  expect((await holds()).startsWith('500 at '), `after buying 500: ${await holds()}`);
+  await page.click('#duel-ticket [data-shares="1000"]');
+  await sleep(50);
+  expect((await read('#duel-buy-note')) === 'Room for 500', `buying 1,000 more: ${await read('#duel-buy-note')}`);
+  await page.click('#duel-ticket [data-shares="500"]');
+  await page.keyboard.press('s');
+  await page.keyboard.press('s');
+  await sleep(100);
+  expect((await holds()).startsWith('−500 at '), `S twice should sell 1,000: ${await holds()}`);
+  await page.keyboard.press('f');
+  await sleep(100);
+  expect((await holds()) === 'No shares', `F should close the position: ${await holds()}`);
+  // A price picked from the book is a limit, and the order waits there until it is cancelled.
+  await page.click('#duel-book .level.bid:nth-child(6)');
+  await sleep(50);
+  expect((await read('#duel-buy-note')).startsWith('waits at '), `the button: ${await read('#duel-buy-note')}`);
+  await page.click('.trade-button.buy');
+  await page.waitForSelector('#duel-orders [data-order]', { timeout: 2_000 });
+  await page.click('#duel-orders [data-order]');
+  await sleep(100);
+  expect(await page.$('#duel-orders [data-order]') === null, 'the × should cancel the order');
+  await page.click('#duel-kinds [data-kind="market"]');
+  await page.click('#duel-ticket [data-shares="1000"]');
+  await page.click('.trade-button.sell');
+  await page.click('.trade-button.sell');
+  await sleep(100);
+  const refusal = await read('#toasts');
+  expect(refusal.includes('position limit') && (await read('#duel-sell-note')) === 'At your limit',
+    `selling 2,000 should be refused: ${refusal}`);
+  return holds();
+});
+
+await check('a duel fits a small window, so that nobody scrolls for a button', async () => {
+  const sizes = [[1366, 650], [1280, 600], [1024, 690], [900, 700]];
+  for (const [width, height] of sizes) {
+    await page.setViewport({ width, height });
+    await sleep(150);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide <= width, `the page is ${wide}px wide in a ${width}px window`);
+    for (const selector of ['.trade-button.buy', '#duel-close', '#duel-clock', '#duel-candles']) {
+      const { y, height: tall } = await (await page.$(selector)).boundingBox();
+      expect(y >= 0 && y + tall <= height, `${selector} ends ${Math.round(y + tall)}px down a ${width} × ${height} window`);
+    }
+  }
+  await page.setViewport({ width: 1440, height: 900 });
+  await sleep(150);
+  return sizes.map((size) => size.join(' × ')).join(', ');
+});
+
+await check('the market does not wait for a player who looks away', async () => {
+  const seconds = async () => (await read('#duel-clock')).split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+  const before = await seconds();
+  await page.click('.view-tab[data-view="market"]');
+  await wind(30);
+  await page.click('.view-tab[data-view="duel"]');
+  await sleep(150);
+  const after = await seconds();
+  expect(before - after >= 30, `the clock went from ${before} to ${after} seconds`);
+});
+
+await check('a duel ends with a verdict that adds up, a result to share, and a rematch', async () => {
+  await browser.defaultBrowserContext().overridePermissions(new URL(site).origin, ['clipboard-read', 'clipboard-sanitized-write']);
+  await wind(180);
+  await wind(3);
+  await page.waitForSelector('#duel-result:not([hidden])', { timeout: 10_000 });
+  await sleep(300);
+  const [mine, theirs] = [cents(await read('#result-you')), cents(await read('#result-ai'))];
+  const verdict = await read('#duel-verdict');
+  const lead = cents(verdict.match(/\$[\d,.]+/)[0]);
+  expect(Math.abs(mine - theirs) === lead && verdict.startsWith(mine > theirs ? 'You beat' : 'The AI wins'),
+    `${mine} against ${theirs}, but "${verdict}"`);
+  expect((await page.evaluate(() => document.activeElement.id)) === 'duel-result', 'the result should get the focus');
+  const squares = await page.$$eval('#result-squares i', (cells) => cells.map((cell) => cell.className));
+  expect(squares.length === 18 && squares.at(-1) === (mine > theirs ? 'you' : 'ai'), `the squares: ${squares}`);
+  await screenshot('duel-result');
+  await page.click('#duel-share');
+  await sleep(200);
+  const shared = await page.evaluate(() => navigator.clipboard.readText());
+  const link = new URL(shared.split('\n').at(-1));
+  const market = link.searchParams.get('market');
+  expect(link.searchParams.get('level') === 'medium' && /^[0-9]+$/.test(market) &&
+    (shared.match(/🟩|🟥|⬜/gu) ?? []).length === 18, `shared: ${shared}`);
+  await page.click('#duel-rematch');
+  await page.waitForSelector('#duel-board[data-stage="countdown"]', { timeout: 5_000 });
+  expect((await page.evaluate(() => window.location.search)).includes(`market=${market}`), 'a rematch is on the same market');
+  await wind(3);
+  await wind(181);
+  await wind(3);
+  await page.waitForSelector('#duel-result:not([hidden])', { timeout: 10_000 });
+  await page.click('#duel-fresh');
+  expect(await page.$eval('#duel-start', (start) => !start.hidden), 'a new duel starts with the choice of an opponent');
+  await page.goto(`${site}${link.search}`, { waitUntil: 'load' });
+  await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
+  expect((await read('#duel-market')).includes(market), 'the link should open the market it was shared from');
+  await page.click('.view-tab[data-view="market"]');
+  return verdict;
 });
 
 await check('the command line plays an example in color, and completes commands', async () => {
@@ -446,6 +587,20 @@ await check('a phone screen fits the page', async () => {
   await page.click('#speed-button');
 });
 await screenshot('market-phone');
+
+await check('a duel fits a phone, with its buttons in reach', async () => {
+  await page.tap('.view-tab[data-view="duel"]');
+  await page.tap('#duel-play');
+  await wind(3);
+  await page.waitForSelector('#duel-board[data-stage="playing"]', { timeout: 5_000 });
+  await sleep(500);
+  const [wide, screen, bar] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth,
+    document.querySelector('.topbar-end').getBoundingClientRect().right]);
+  expect(wide <= screen && bar <= screen, `the page is ${wide}px wide and its top bar ${bar}px on a ${screen}px screen`);
+  const buy = await (await page.$('.trade-button.buy')).boundingBox();
+  expect(buy.y + buy.height <= 844, `the Buy button ends ${buy.y + buy.height}px down an 844px screen`);
+  await screenshot('duel-phone');
+});
 
 await check('nothing went wrong in the console', () => {
   expect(problems.length === 0, problems.join('; '));

@@ -93,8 +93,8 @@ profit = duels.values[:, tm.Seat.AI] - 10_000_000                        # in ce
 An observation holds what a person at the same market would see: ten levels of the book, the last 30 seconds' middle
 prices and aggressive volume, the side's own cash, shares, and quotes, and the seconds left. It never holds the fair
 value. A move, of which each side makes at most one a second, holds, quotes a bid and an ask, or buys or sells up to a
-quantity at a price or better. Quotes never take, and every order is cut to fit the position limit. Results depend only
-on the seeds and the moves, not on the number of threads.
+quantity at a price or better. Quotes never take, and every order is cut to fit the position limit and brought within 5%
+of the last trade's price. Results depend only on the seeds and the moves, not on the number of threads.
 
 The AI that visitors duel against is there too, at three levels, run by the engine as the game runs it:
 

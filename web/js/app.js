@@ -1,10 +1,11 @@
 // The playground: drives the engine's WebAssembly build and draws what it does, a simulated market trading through
-// auctions and continuous sessions, and the engine's command line.
+// auctions and continuous sessions, duels against the AI, and the engine's command line.
 import createTradeMatch from '../tradematch.js';
 import { BookView, GROUPINGS } from './book.js';
 import { PriceChart, TIMEFRAMES } from './chart.js';
 import { DepthChart } from './depth.js';
 import { $, arrowKeys, byFinger, element, icon, mark, text } from './dom.js';
+import { Duel } from './duel.js';
 import { grouped, price } from './format.js';
 import { Quote, Session, Tickers } from './header.js';
 import { CandleHistory } from './history.js';
@@ -37,7 +38,11 @@ const terminal = startTerminal(tradematch);
 
 // The page's address ------------------------------------------------------------------------------------------------
 
-const TITLES = { market: 'TradeMatch Engine · live in your browser', terminal: 'Command line · TradeMatch Engine' };
+const TITLES = {
+  market: 'TradeMatch Engine · live in your browser',
+  duel: 'Duel the AI · TradeMatch Engine',
+  terminal: 'Command line · TradeMatch Engine',
+};
 const viewTabs = [...document.querySelectorAll('.view-tab')];
 
 const timeframeName = (seconds) => (seconds === 60 ? '1m' : `${seconds}s`);
@@ -75,6 +80,7 @@ function showView(name) {
   for (const view of document.querySelectorAll('.view')) {
     view.hidden = view.id !== name;
   }
+  document.documentElement.dataset.view = name;
   document.title = TITLES[name];
 }
 
@@ -90,11 +96,13 @@ function openView(name) {
 }
 
 const asked = (name) => new URLSearchParams(window.location.search).get(name);
-const showAskedView = () => showView(asked('view') === 'terminal' ? 'terminal' : 'market');
+const showAskedView = () => showView(asked('view') in TITLES ? asked('view') : 'market');
+const duel = new Duel(tradematch, remember);
 
-// Shows what the address asks for: a view, a stock, and a timeframe.
+// Shows what the address asks for: a view, a duel's level and market, and a stock and its timeframe.
 function readAddress() {
   showAskedView();
+  duel.readAddress(asked('level'), asked('market'));
   selectSymbol(Math.max(0, market.symbols.indexOf(asked('symbol'))));
   setTimeframe(TIMEFRAMES.find((seconds) => timeframeName(seconds) === asked('candles')) ?? TIMEFRAMES[0]);
 }
@@ -340,6 +348,7 @@ function render(view, candles) {
 }
 
 function frame(now) {
+  duel.frame(now);
   const elapsed = Math.min(0.25, (now - market.lastFrame) / 1000);
   market.lastFrame = now;
   if (!$('#market').hidden) {
@@ -483,6 +492,7 @@ startTheme(() => {
   if (!$('#market').hidden) {
     redraw();
   }
+  duel.redraw();
 });
 
 const changeSpeed = (direction) =>
@@ -493,25 +503,35 @@ const showSymbol = (index) => () => {
   }
 };
 startShortcuts({
-  market: {
-    ' ': () => setRunning(!market.running),
-    1: showSymbol(0),
-    2: showSymbol(1),
-    3: showSymbol(2),
-    '-': () => changeSpeed(-1),
-    '_': () => changeSpeed(-1),
-    '+': () => changeSpeed(1),
-    '=': () => changeSpeed(1),
-    b: () => ticket.setSide('BUY'),
-    s: () => ticket.setSide('SELL'),
-    l: () => chart.goLive(),
+  views: {
+    market: {
+      ' ': () => setRunning(!market.running),
+      1: showSymbol(0),
+      2: showSymbol(1),
+      3: showSymbol(2),
+      '-': () => changeSpeed(-1),
+      '_': () => changeSpeed(-1),
+      '+': () => changeSpeed(1),
+      '=': () => changeSpeed(1),
+      b: () => ticket.setSide('BUY'),
+      s: () => ticket.setSide('SELL'),
+      l: () => chart.goLive(),
+    },
+    duel: {
+      b: () => duel.send('BUY'),
+      s: () => duel.send('SELL'),
+      x: () => duel.cancel(null),
+      f: () => duel.flatten(),
+      l: () => duel.chart.goLive(),
+    },
   },
   anywhere: {
     t: toggleTheme,
     m: () => openView('market'),
+    d: () => openView('duel'),
     c: () => openView('terminal'),
   },
-  marketShown: () => !$('#market').hidden,
+  shown: () => $('.view:not([hidden])').id,
 });
 
 {

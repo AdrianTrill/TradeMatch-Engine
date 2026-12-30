@@ -138,9 +138,9 @@ struct DuelConfig {
 // price that values both positions, so neither can push it.
 //
 // Orders reach the market in two ways. A person sends them by hand, with submit(), cancel(), and replace(). A program
-// makes moves, at most one a second, so that it can only win by deciding better. An order that could take a seat past
-// its limit, if it and all of the seat's open orders filled, is refused, and so is one priced more than 5% away from
-// the last trade. A move's orders are cut to fit both.
+// makes moves, at most one a second. An order that could take a seat past its limit, if it and all of the seat's open
+// orders filled, is refused, and so is one priced more than 5% away from the last trade. A move's orders are cut to fit
+// both.
 //
 // A game depends only on its configuration and on what the seats send and when, so replaying their orders replays it
 // exactly, on every platform. Everyone who plays a seed meets the same market (RandomStreams::Separate).

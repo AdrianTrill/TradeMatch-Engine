@@ -11,6 +11,7 @@ export const GROUPINGS = [1, 5, 10, 25, 50];  // ticks per row
 export class BookView {
   constructor(root, onPick) {
     this.onPick = onPick;
+    this.tooltipId = `${root.id}-tooltip`;
     root.replaceChildren(element('div', 'columns', '<span>Price</span><span>Size</span><span>Orders</span>'));
     this.asks = element('div', 'book-side asks');
     this.mid = element('div', 'book-mid', `
@@ -34,7 +35,7 @@ export class BookView {
     this.gaugeFill = this.gauge.querySelector('i');
     [this.gaugeBuy, this.gaugeSell] = this.gauge.querySelectorAll('b');
     this.tooltip = element('div', 'book-tooltip');
-    this.tooltip.id = 'book-tooltip';
+    this.tooltip.id = this.tooltipId;
     this.tooltip.setAttribute('role', 'tooltip');
     this.tooltip.hidden = true;
     document.body.append(this.tooltip);
@@ -69,6 +70,7 @@ export class BookView {
   }
 
   layout() {
+    this.narrow = this.asks.clientWidth < 270;
     const rows = Math.max(3, Math.floor(this.asks.clientHeight / rowHeight()));
     if (rows !== this.rows) {
       this.rows = rows;
@@ -90,7 +92,7 @@ export class BookView {
         <span class="depth-bar"></span><span class="bar"></span><span class="flash"></span>
         <span class="px"></span> <span class="size"></span> <span class="orders"></span>`);
       row.type = 'button';
-      row.setAttribute('aria-describedby', 'book-tooltip');
+      row.setAttribute('aria-describedby', this.tooltipId);
       const cell = {
         row,
         side,
@@ -203,7 +205,8 @@ export class BookView {
     } else {
       const spread = ask - bid;
       const ticks = `${spread} tick${spread === 1 ? '' : 's'}`;
-      text(this.midNote, `Spread ${price(spread)} · ${ticks} · ${((spread / ((ask + bid) / 2)) * 1e4).toFixed(1)} bps`);
+      text(this.midNote, this.narrow ? `Spread ${price(spread)}`
+        : `Spread ${price(spread)} · ${ticks} · ${((spread / ((ask + bid) / 2)) * 1e4).toFixed(1)} bps`);
     }
   }
 

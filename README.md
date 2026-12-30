@@ -26,7 +26,7 @@ Prices are represented as integer ticks rather than floating-point values. In th
 | | |
 | --- | --- |
 | **[Matching core](#matching-rules)** | Price-time priority with stops, icebergs, post-only orders, IOC, FOK, and DAY orders, self-trade prevention, and call auctions. No heap allocations per request: about 50 million operations a second, 19 ns on average, and 209 ns at the 99.99th percentile on an Apple M4 ([details](#performance)) |
-| **[Browser playground](#try-it-in-your-browser)** | A trading terminal on the simulator, where you can trade against its agents, and the command line, compiled to WebAssembly and [live on GitHub Pages](https://adriantrill.github.io/TradeMatch-Engine/) |
+| **[Browser playground](#try-it-in-your-browser)** | A trading terminal on the simulator, where you can trade against its agents or duel an AI trained to do it, and the command line, compiled to WebAssembly and [live on GitHub Pages](https://adriantrill.github.io/TradeMatch-Engine/) |
 | **[NASDAQ ITCH 5.0](#nasdaq-itch-50)** | Publishes the books as NASDAQ's binary feed, and rebuilds books from NASDAQ's own files: a full day of NASDAQ BX, 29 million messages, in about two seconds, with no anomalies |
 | **[Python and market microstructure](#python-and-market-microstructure)** | pybind11 bindings for the book, the simulator, and ITCH replay, and a notebook that measures the simulator against a real day of NASDAQ data |
 | **[FIX 4.2 gateway](#fix-gateway)** | Order entry over TCP, with an interactive client and a latency benchmark that measures the loopback floor beneath each round trip |
@@ -45,13 +45,20 @@ The chart works like a trading terminal's. Candles of 1 second to 1 minute sit o
 
 **Trade against the agents.** The order ticket sends limit, market, stop, and stop-limit orders, with GTC, DAY, IOC, or FOK and post-only and iceberg options, into the same engine the agents trade on; a click on the order book prices an order, and the ticket estimates what would trade at once. Working orders are marked in the book and drawn on the chart as lines: drag one to a new price, or click its × to cancel. Fills land on the chart as B and S marks, and in an orders panel that tells maker from taker and auction fills. A position is a line on the chart that says what it is worth, marked to the last trade, and the depth chart marks where your orders stand.
 
+**Duel the AI.** You and [a neural network](#duels) trade the same stock for three minutes, starting with the same $100,000, and whoever ends with more wins. Both scores run at the top and are drawn over time. Buy and Sell trade at once, and say at what price; an order at a price of your own waits in the book. The clock doesn't wait for anyone, even in another tab. The page knows only what a player may: the engine never tells it the hidden fair value during a duel, nor what the AI trades or holds until the game is over, when the chart shows when each side was long and short. The three levels make $480, $940, and $2,140 in an average game. Each game draws its market at random, or takes it from a link such as `?view=duel&level=hard&market=48213`, which is how a shared result lets others play the same prices.
+
+<p align="center">
+  <img src="docs/assets/duel.png" width="857" alt="The end of a duel in the playground's dark theme: the AI wins by $940, with both sides' scores over the three minutes, the price with the player's trades marked on it, and below it two strips that show when each side was long, in green, and short, in red">
+</p>
+<p align="center"><em>A finished duel on market 48213. The player here is a script that reads the page's order book and follows the tip on its start screen.</em></p>
+
 **The command line** is the engine's own interpreter, `tradematch_cli`, compiled to WebAssembly, and it keeps one session from command to command. Its examples are the golden scenarios: a click replays one as if typed, in a fresh session that stays open to explore. The output is colored by what each line says: order sides, fills, resting orders, rejects and their reasons, trades, and books split into bids and asks. While you type, the line below the prompt shows the command's syntax, and Tab completes commands, options, and the session's symbols.
 
 <p align="center">
   <img src="docs/assets/playground.png" width="857" alt="The browser playground in its light theme: one-second candles around the simulator's hidden fair value with a visitor's resting bid and average price on the chart, the order book with depth bars, the order ticket, a cumulative depth chart, the visitor's position, the trade tape, and the P&L card">
 </p>
 
-The [Playground workflow](.github/workflows/playground.yml) builds the page with Emscripten on every push. Before main is deployed to GitHub Pages, every golden scenario runs through the WebAssembly build under Node and must produce, byte for byte, the transcript the native command line produces, and the command line's coloring must give back every character of every transcript. Then the page itself runs in headless Chrome: it must start without a single console error, draw the order book, the tape, and both charts, respond to its controls, its keyboard shortcuts, and the arrow keys, trade against the agents, close a position with a press while the market runs, say what an incomplete order is missing, ask before leaving orders behind, come back to the same view from its address, play an example on the command line and complete a command, switch to its light theme and back, and fit a phone's screen. The page is plain HTML, CSS, and JavaScript modules, with no framework and no build step.
+The [Playground workflow](.github/workflows/playground.yml) builds the page with Emscripten on every push. Before main is deployed to GitHub Pages, every golden scenario runs through the WebAssembly build under Node and must produce, byte for byte, the transcript the native command line produces, and the command line's coloring must give back every character of every transcript. A duel must keep from the page what a player may not know, and must come out the same when it is replayed from what the player did. Then the page itself runs in headless Chrome: it must start without a single console error, draw the order book, the tape, and both charts, respond to its controls, its keyboard shortcuts, and the arrow keys, trade against the agents, close a position with a press while the market runs, say what an incomplete order is missing, ask before leaving orders behind, come back to the same view from its address, play a duel through to a result that adds up and can be shared, keep that game's buttons on the screen of a small laptop and a phone, play an example on the command line and complete a command, switch to its light theme and back, and fit a phone's screen. The page is plain HTML, CSS, and JavaScript modules, with no framework and no build step.
 
 ```bash
 # with the Emscripten SDK installed and activated (https://emscripten.org)
@@ -100,6 +107,7 @@ This is the kind of systems problem that rewards precision more than size. A mat
 - A FIX 4.2 order-entry gateway over TCP, with a client for interactive trading and latency measurement
 - An agent-based market simulator with full trading sessions, and a live terminal UI to watch it
 - Duels: two sides trading one simulated market under the same rules, and many such games at once, for training
+- Three minutes against a trained AI in the browser, at three levels, with a score that can be worked out again from what the player did
 - A browser playground: the simulator and the command line compiled to WebAssembly, deployed to GitHub Pages
 - Python bindings for the book, the simulator, and ITCH replay, with a market microstructure notebook
 - Trading in the browser against the simulator's agents: an order ticket, orders on the chart that drag to a new price, and live P&L
@@ -283,6 +291,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 ├── Makefile
 ├── pyproject.toml
 ├── docs/assets/
+│   ├── duel.png
 │   ├── microstructure.png
 │   ├── playground.gif
 │   ├── playground.png
@@ -300,6 +309,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   │   └── spin.hpp
 │   ├── duel.hpp
 │   ├── duel_batch.hpp
+│   ├── duel_game.hpp
 │   ├── duel_policy.hpp
 │   ├── fix.hpp
 │   ├── fix_gateway.hpp
@@ -320,6 +330,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   ├── codec.cpp
 │   ├── duel.cpp
 │   ├── duel_batch.cpp
+│   ├── duel_game.cpp
 │   ├── duel_levels.cpp
 │   ├── duel_policy.cpp
 │   ├── file_io.cpp
@@ -620,12 +631,15 @@ A `Duel` ([include/tradematch/duel.hpp](include/tradematch/duel.hpp)) is a game 
 
 - **The same start.** Each side begins with $100,000 and may be up to 1,000 shares long or short. Its open orders count toward that limit as if they had filled, so nothing can take it further.
 - **The same view.** A side sees ten levels of the book, the last 30 seconds' prices and aggressive volume, its own account, and the time left. One function puts that together, from the public market data feed; it is never given the simulator, so the hidden fair value can't reach it.
-- **One move a second.** A program quotes a bid and an ask, takes at a price, or holds, at most once a second, so being faster doesn't help it.
+- **One move a second.** A program quotes a bid and an ask, takes at a price, or holds, at most once a second, so it can't win by trading more often. It does react faster than a person can, and [that is worth a lot](rl/README.md#limits).
 - **One closing price.** When the time is up, both sides' orders are cancelled. The closing auction, which neither can join, then sets the price that values both positions.
+- **Prices near the market.** An order more than 5% away from the last trade is refused, as on an exchange, so nobody can bid a cent and wait for the book to run empty.
 
 A game depends only on its seed and on what the two sides send, so replaying their orders replays it exactly, on every platform. `DuelBatch` ([include/tradematch/duel_batch.hpp](include/tradematch/duel_batch.hpp)) plays many games side by side on a pool of threads, one second at a time, which is how a program can learn to play from [Python](#python-and-market-microstructure) at [about 150 games a second](#simulating-duels).
 
 [rl/](rl/README.md) trains an AI to play them with reinforcement learning, and compares it with the Avellaneda-Stoikov formula and simpler strategies on the same markets. What it reads and the moves it can choose are defined once, in C++ ([include/tradematch/duel_policy.hpp](include/tradematch/duel_policy.hpp)), so its training and the game can't disagree about them. Its network runs in the engine too, on arithmetic that every platform rounds alike: the same position gets the same move natively, in the browser, and wherever a score is checked. It comes in three levels, `duel_ai(DuelLevel::Easy)`, `Medium`, and `Hard`, which are one training run's network early on, a little later, and at the end.
+
+`DuelGame` ([include/tradematch/duel_game.hpp](include/tradematch/duel_game.hpp)) is the game [the browser](#try-it-in-your-browser) plays: a person, who may act at any time, against the AI, which moves as each second begins. It writes down everything the person does and when. Doing the same again gives the same game to the cent, so a score never has to be taken on trust: the market's seed, the level, and that list are enough to work it out.
 
 On 10,000 markets that nothing was chosen by, Hard makes $2,142 ± 13 a game. That is $404 ± 8 more than the strongest of the others, a linear forecast of the price, while the Avellaneda-Stoikov formula does best by not trading at all. The edge belongs to this market, whose order book gives price moves away for some seconds: where somebody picks off old orders at once, the AI loses $61 ± 10 a game ([all the results](rl/README.md#the-final-test)).
 
@@ -985,6 +999,9 @@ The duel suite ([tests/duel_tests.cpp](tests/duel_tests.cpp)) checks the rules o
 - neither side can reach the other's orders or the agents', and random play that presses against the position limit never gets past it, with resting orders, waiting stops, and replaces all counted
 - what the AI reads of a market as a seller is, to the bit, what it reads of the market's mirror image as a buyer, so it can't favor a side, and each of its choices is the move it stands for
 - the AI's network adds up as worked out by hand, and every choice that each of its levels makes in a whole game is pinned, for every CI platform to reproduce
+- an order more than 5% from the last trade is refused, and a program's quote is brought that near
+- against someone who does nothing, the AI plays a person's game exactly as it played its final test
+- a game played by hand, trading at once and resting, moving, and cancelling orders, comes out the same to the cent when it is replayed from what was written down, and a record that no game could leave is refused
 - a game reproduces its golden result on every CI platform, and plays the same alone, in a batch, and on 1, 3, or 8 threads, second by second
 
 Mutation testing checked these tests and the simulator's: each of 15 bugs planted in the duels and the random streams made one of them fail, down to a thousandth of the fair value leaking into one observed price.
@@ -1158,7 +1175,7 @@ Every push runs three workflows:
 | CI | Coverage | Engine line coverage must stay at or above 95% (currently 97% of lines and 86% of branches); the HTML report is uploaded as an artifact and the summary appears on the run page |
 | Fuzz | Differential soak | 10 million random operations compared against the reference book |
 | Fuzz | libFuzzer | Four targets (order flow, journal and snapshot decoding, the FIX gateway, and ITCH) fuzzed under ASan + UBSan: 60 seconds per push and 20 minutes nightly. Each corpus is cached between runs, so coverage keeps growing |
-| Playground | WebAssembly build | The engine, simulator, and command line built with Emscripten 7.0.0 and warnings as errors; every golden scenario checked under Node against its native transcript; the page driven in headless Chrome on desktop and phone screens; main deployed to GitHub Pages |
+| Playground | WebAssembly build | The engine, simulator, duels, and command line built with Emscripten 7.0.0 and warnings as errors; every golden scenario checked under Node against its native transcript, and a duel replayed from its record; the page driven in headless Chrome on desktop and phone screens, through a whole duel; main deployed to GitHub Pages |
 
 ## Why This Project Matters
 

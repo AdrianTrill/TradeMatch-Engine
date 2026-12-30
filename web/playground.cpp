@@ -1,7 +1,11 @@
-// The WebAssembly side of the browser playground: the market simulator and the command line, driven from JavaScript.
+// The WebAssembly side of the browser playground: the market simulator, duels against the AI, and the command line,
+// driven from JavaScript.
 // Views cross into JavaScript as JSON, which keeps the binding small.
 #include "tradematch/book_listener.hpp"
 #include "tradematch/cli.hpp"
+#include "tradematch/duel.hpp"
+#include "tradematch/duel_game.hpp"
+#include "tradematch/duel_policy.hpp"
 #include "tradematch/market_data.hpp"
 #include "tradematch/matching_engine.hpp"
 #include "tradematch/simulator.hpp"
@@ -10,17 +14,22 @@
 #include <emscripten/val.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -92,6 +101,102 @@ void number_or_null(std::ostringstream& json, std::optional<double> value) {
     }
 }
 
+// What a call auction's uncross would do right now, or null outside one, or while nothing would trade.
+void auction(std::ostringstream& json, const tradematch::MarketSimulator& market, tradematch::SymbolId symbol) {
+    const auto indicative = market.session() == tradematch::SessionPhase::OpeningAuction ||
+                                    market.session() == tradematch::SessionPhase::ClosingAuction
+                                ? market.engine().book(symbol).indicative_auction()
+                                : std::nullopt;
+    if (!indicative) {
+        json << "null";
+        return;
+    }
+    json << "{\"price\":" << indicative->price << ",\"matched\":" << indicative->matched_quantity
+         << ",\"buy_surplus\":" << indicative->buy_surplus << ",\"sell_surplus\":" << indicative->sell_surplus << '}';
+}
+
+// The newest trades of a market, and every auction cross. All the fills of one uncross, at one time and price, are one
+// print, however many orders it filled.
+class Tape {
+public:
+    // `mine` is 'B' or 'S' if the visitor bought or sold in the trade, and otherwise 0.
+    void add(const tradematch::Trade& trade, tradematch::Timestamp now, char mine) {
+        if (trade.auction) {
+            if (crosses_.empty() || crosses_.back().time != now) {
+                crosses_.push_back(Cross{now, trade.price, 0});
+            }
+            crosses_.back().volume += trade.quantity;
+        }
+        if (trade.auction && !prints_.empty() && prints_.back().aggressor == 'X' && prints_.back().time == now &&
+            prints_.back().price == trade.price) {
+            prints_.back().quantity += trade.quantity;
+            ++prints_.back().fills;
+            prints_.back().mine = mine != 0 ? mine : prints_.back().mine;
+            return;
+        }
+        const char aggressor = trade.auction ? 'X' : (trade.aggressor_side == Side::Buy ? 'B' : 'S');
+        prints_.push_back(Print{++count_, now, trade.price, trade.quantity, aggressor, 1, mine});
+        if (prints_.size() > kTape) {
+            prints_.pop_front();
+        }
+    }
+
+    // As two members of a JSON object. The newest prints come last, as [id, time, price, quantity, aggressor, fills,
+    // mine]: the aggressor is 'B' or 'S' for the side that took liquidity, or 'X' for an auction's uncross. Every
+    // auction cross is [time, price, volume].
+    void write_to(std::ostringstream& json) const {
+        json << "\"trades\":[";
+        const std::size_t first = prints_.size() > kTapeSent ? prints_.size() - kTapeSent : 0;
+        for (std::size_t position = first; position < prints_.size(); ++position) {
+            const Print& entry = prints_[position];
+            json << (position == first ? "" : ",") << '[' << entry.id << ',' << entry.time << ',' << entry.price << ','
+                 << entry.quantity << ",\"" << entry.aggressor << "\"," << entry.fills << ",\""
+                 << (entry.mine == 0 ? "" : std::string(1, entry.mine)) << "\"]";
+        }
+        json << "],\"crosses\":[";
+        for (std::size_t position = 0; position < crosses_.size(); ++position) {
+            const Cross& cross = crosses_[position];
+            json << (position == 0 ? "" : ",") << '[' << cross.time << ',' << cross.price << ',' << cross.volume << ']';
+        }
+        json << ']';
+    }
+
+private:
+    struct Print {
+        std::uint64_t id{};
+        tradematch::Timestamp time{};
+        tradematch::Price price{};
+        tradematch::Volume quantity{};
+        char aggressor{};
+        std::uint32_t fills{};
+        char mine{};  // 'B' or 'S' if the visitor bought or sold in the print
+    };
+    struct Cross {
+        tradematch::Timestamp time{};
+        tradematch::Price price{};
+        tradematch::Volume volume{};
+    };
+
+    std::deque<Print> prints_;
+    std::vector<Cross> crosses_;
+    std::uint64_t count_{0};
+};
+
+// Where the candles to send begin: with the one that starts at `since`, with the oldest kept if `since` is negative,
+// and after the newest if it is later than now.
+std::ptrdiff_t candles_from(const std::vector<tradematch::Candle>& candles, double since, tradematch::Timestamp now) {
+    if (since > static_cast<double>(now)) {
+        return std::ssize(candles);
+    }
+    const auto oldest = std::max<std::ptrdiff_t>(0, std::ssize(candles) - static_cast<std::ptrdiff_t>(kMaxCandles));
+    if (since < 0.0) {
+        return oldest;
+    }
+    const auto first =
+        std::ranges::lower_bound(candles, static_cast<tradematch::Timestamp>(since), {}, &tradematch::Candle::start);
+    return std::max(oldest, first - candles.begin());
+}
+
 // The agent-based market of the terminal UI: three stocks trading through opening auctions, continuous trading, and
 // closing auctions, day after day. It listens to the exchange's order-level events to keep each stock's tape, where an
 // auction's uncross is one print, the day's high, low, volume, and VWAP, and every auction cross, and samples each
@@ -155,16 +260,10 @@ public:
             instrument.day_volume += trade.quantity;
             instrument.day_high = std::max(instrument.day_high.value_or(trade.price), trade.price);
             instrument.day_low = std::min(instrument.day_low.value_or(trade.price), trade.price);
-            if (trade.auction) {
-                if (instrument.crosses.empty() || instrument.crosses.back().time != now) {
-                    instrument.crosses.push_back(Cross{now, trade.price, 0});
-                }
-                instrument.crosses.back().volume += trade.quantity;
-            }
             // Both sides can be the visitor's in an auction, where orders trade at one price however they arrived.
             const bool bought = fill(trade, Side::Buy, symbol, now);
             const bool sold = fill(trade, Side::Sell, symbol, now);
-            print(instrument, trade, now, bought ? 'B' : (sold ? 'S' : 0));
+            instrument.tape.add(trade, now, bought ? 'B' : (sold ? 'S' : 0));
         }
     }
 
@@ -365,16 +464,7 @@ public:
             json << (other + 1 < simulator_->symbol_count() ? "," : "");
         }
         json << "],\"auction\":";
-        if (const auto indicative = simulator_->session() == tradematch::SessionPhase::OpeningAuction ||
-                                            simulator_->session() == tradematch::SessionPhase::ClosingAuction
-                                        ? simulator_->engine().book(symbol).indicative_auction()
-                                        : std::nullopt) {
-            json << "{\"price\":" << indicative->price << ",\"matched\":" << indicative->matched_quantity
-                 << ",\"buy_surplus\":" << indicative->buy_surplus << ",\"sell_surplus\":" << indicative->sell_surplus
-                 << '}';
-        } else {
-            json << "null";
-        }
+        auction(json, *simulator_, symbol);
         json << ",\"last\":";
         price_or_null(json, feed.last_price(symbol));
         json << ",\"fair\":" << simulator_->fair_value(index) << ",\"vwap\":";
@@ -385,43 +475,14 @@ public:
         json << ",\"asks\":";
         levels(json, feed.depth(symbol).levels(tradematch::Side::Sell, rows));
 
-        // The newest prints last, as [id, time, price, quantity, aggressor, fills, mine]: the aggressor is 'B' or 'S'
-        // for the side that took liquidity, or 'X' for an auction's uncross, one print however many orders it filled;
-        // mine is 'B' or 'S' when the visitor bought or sold in it.
-        const auto& tape = instrument.tape;
-        json << ",\"trades\":[";
-        const std::size_t first_print = tape.size() > kTapeSent ? tape.size() - kTapeSent : 0;
-        for (std::size_t position = first_print; position < tape.size(); ++position) {
-            const Print& entry = tape[position];
-            json << (position == first_print ? "" : ",") << '[' << entry.id << ',' << entry.time << ',' << entry.price
-                 << ',' << entry.quantity << ",\"" << entry.aggressor << "\"," << entry.fills << ",\""
-                 << (entry.mine == 0 ? "" : std::string(1, entry.mine)) << "\"]";
-        }
-
-        // Every auction cross, as [time, price, volume].
-        json << "],\"crosses\":[";
-        for (std::size_t position = 0; position < instrument.crosses.size(); ++position) {
-            const Cross& cross = instrument.crosses[position];
-            json << (position == 0 ? "" : ",") << '[' << cross.time << ',' << cross.price << ',' << cross.volume << ']';
-        }
+        json << ',';
+        instrument.tape.write_to(json);
 
         // One-second candles as [start, open, high, low, close, volume, fair value, day VWAP], the fair value and
         // VWAP as of the candle's end.
         const auto& candles = feed.candles(symbol).candles();
-        auto first =
-            candles.size() > kMaxCandles ? candles.end() - static_cast<std::ptrdiff_t>(kMaxCandles) : candles.begin();
-        if (since > static_cast<double>(simulator_->now())) {
-            first = candles.end();
-        } else if (since >= 0.0) {
-            first = std::max(first,
-                             std::lower_bound(candles.begin(),
-                                              candles.end(),
-                                              static_cast<tradematch::Timestamp>(since),
-                                              [](const tradematch::Candle& candle, tradematch::Timestamp start) {
-                                                  return candle.start < start;
-                                              }));
-        }
-        json << "],\"candles\":[";
+        const auto first = candles.begin() + candles_from(candles, since, simulator_->now());
+        json << ",\"candles\":[";
         for (auto candle = first; candle != candles.end(); ++candle) {
             const auto second = static_cast<std::size_t>(candle->start / kSecond);
             const bool sampled = second < instrument.samples.size();
@@ -465,20 +526,6 @@ private:
         tradematch::Price fair{};
         std::optional<double> vwap;
     };
-    struct Cross {
-        tradematch::Timestamp time{};
-        tradematch::Price price{};
-        tradematch::Volume volume{};
-    };
-    struct Print {
-        std::uint64_t id{};
-        tradematch::Timestamp time{};
-        tradematch::Price price{};
-        tradematch::Volume quantity{};
-        char aggressor{};
-        std::uint32_t fills{};
-        char mine{};  // 'B' or 'S' if the visitor bought or sold in the print
-    };
     struct VisitorOrder {
         tradematch::OrderId id{};
         std::size_t symbol{};
@@ -516,25 +563,8 @@ private:
         std::optional<tradematch::Price> day_high;
         std::optional<tradematch::Price> day_low;
         std::vector<Sample> samples;  // by second
-        std::vector<Cross> crosses;
-        std::deque<Print> tape;
+        Tape tape;
     };
-
-    // Adds a trade to its symbol's tape. The fills of one uncross, all at one time and price, become one print.
-    void print(Instrument& instrument, const tradematch::Trade& trade, tradematch::Timestamp now, char mine) {
-        if (trade.auction && !instrument.tape.empty() && instrument.tape.back().aggressor == 'X' &&
-            instrument.tape.back().time == now && instrument.tape.back().price == trade.price) {
-            instrument.tape.back().quantity += trade.quantity;
-            ++instrument.tape.back().fills;
-            instrument.tape.back().mine = mine != 0 ? mine : instrument.tape.back().mine;
-            return;
-        }
-        const char aggressor = trade.auction ? 'X' : (trade.aggressor_side == Side::Buy ? 'B' : 'S');
-        instrument.tape.push_back(Print{++prints_, now, trade.price, trade.quantity, aggressor, 1, mine});
-        if (instrument.tape.size() > kTape) {
-            instrument.tape.pop_front();
-        }
-    }
 
     // The day's volume-weighted average price so far, in ticks to two decimals, or nothing before its first trade.
     std::optional<double> vwap(std::size_t index) const {
@@ -584,11 +614,272 @@ private:
     std::vector<std::size_t> index_by_symbol_;
     int day_{0};
     tradematch::Timestamp seconds_sampled_{0};
-    std::uint64_t prints_{0};
     std::unordered_map<tradematch::OrderId, VisitorOrder> orders_;  // the visitor's working orders
     std::vector<VisitorFill> fills_;                                // their fills since the last account()
     std::vector<Finished> done_;                                    // orders finished since then
     std::uint64_t fill_count_{0};
+};
+
+tradematch::DuelLevel level_of(const std::string& name) {
+    for (const auto& [known, level] : {std::pair{"easy", tradematch::DuelLevel::Easy},
+                                       std::pair{"medium", tradematch::DuelLevel::Medium},
+                                       std::pair{"hard", tradematch::DuelLevel::Hard}}) {
+        if (name == known) {
+            return level;
+        }
+    }
+    throw std::invalid_argument("the AI has no such level");
+}
+
+// A duel against the AI. The page gets what a player may know and nothing more: the market as its public feed shows it,
+// the player's own orders and fills, and what both sides are worth. The fair value isn't here to be looked up, and the
+// AI's fills only are once the game is finished.
+class LiveDuel final : public tradematch::DuelListener {
+public:
+    LiveDuel(unsigned seed, const std::string& level) : game_(seed, level_of(level), this) {
+        keep_score();
+    }
+
+    void on_trade(tradematch::Timestamp time,
+                  const tradematch::Trade& trade,
+                  std::optional<tradematch::Seat> buyer,
+                  std::optional<tradematch::Seat> seller) override {
+        const bool bought = buyer == tradematch::Seat::Player;
+        const bool sold = seller == tradematch::Seat::Player;
+        tape_.add(trade, time, bought ? 'B' : (sold ? 'S' : 0));
+    }
+
+    // Advances the game by `steps` steps of 10 ms each.
+    void step(int steps) {
+        for (int count = 0; count < steps && !game_.duel().finished(); ++count) {
+            game_.step();
+            const tradematch::Duel& duel = game_.duel();
+            if (duel.finished() || (duel.open() && duel.time_left() % kSecond == 0)) {
+                keep_score();
+            }
+        }
+    }
+
+    // Orders shares: at once if the price is 0, and otherwise at that price or better.
+    std::string send(const std::string& side, double quantity, double price) {
+        const tradematch::SubmitResult result = game_.send(side == "SELL" ? Side::Sell : Side::Buy,
+                                                           whole<std::int64_t>(emscripten::val(quantity)),
+                                                           whole<tradematch::Price>(emscripten::val(price)));
+        std::ostringstream json;
+        json << "{\"accepted\":" << (result.accepted ? "true" : "false") << ",\"id\":" << result.order_id
+             << ",\"message\":\"" << result.message << "\",\"filled\":" << result.filled_quantity
+             << ",\"rested\":" << (result.rested ? "true" : "false") << '}';
+        return json.str();
+    }
+
+    std::string cancel(double order_id) {
+        const tradematch::CancelResult result = game_.cancel(whole<tradematch::OrderId>(emscripten::val(order_id)));
+        return answer(result.cancelled, result.message);
+    }
+
+    // Cancels all of the player's open orders, and returns how many.
+    int cancel_all() {
+        int cancelled = 0;
+        for (const auto& order : game_.open_orders()) {
+            cancelled += game_.cancel(order.id).cancelled ? 1 : 0;
+        }
+        return cancelled;
+    }
+
+    std::string move(double order_id, double price) {
+        const tradematch::ReplaceResult result = game_.move(whole<tradematch::OrderId>(emscripten::val(order_id)),
+                                                            whole<tradematch::Price>(emscripten::val(price)));
+        return answer(result.replaced, result.message);
+    }
+
+    // The market, as LiveMarket shows one, and the game: the time left until the bell, what both sides are worth, what
+    // the player holds, their open orders, and their fills since the last call.
+    std::string snapshot(int depth, double since) {
+        const tradematch::Duel& duel = game_.duel();
+        const tradematch::MarketSimulator& market = duel.market();
+        const tradematch::SymbolId symbol = market.symbol(0);
+        const tradematch::MarketDataFeed& feed = market.feed();
+        const auto rows = static_cast<std::size_t>(std::max(depth, 1));
+        std::ostringstream json;
+        json << "{\"time\":" << market.now() << ",\"left\":" << duel.time_left() << ",\"phase\":\""
+             << tradematch::to_string(market.session()) << "\",\"open\":" << (duel.open() ? "true" : "false")
+             << ",\"finished\":" << (duel.finished() ? "true" : "false") << ",\"symbol\":\""
+             << market.engine().symbol_name(symbol) << "\",\"auction\":";
+        auction(json, market, symbol);
+        json << ",\"last\":";
+        price_or_null(json, feed.last_price(symbol));
+        json << ",\"bids\":";
+        levels(json, feed.depth(symbol).levels(Side::Buy, rows));
+        json << ",\"asks\":";
+        levels(json, feed.depth(symbol).levels(Side::Sell, rows));
+        json << ',';
+        tape_.write_to(json);
+
+        // One-second candles as [start, open, high, low, close, volume].
+        const auto& candles = feed.candles(symbol).candles();
+        const auto first = candles.begin() + candles_from(candles, since, market.now());
+        json << ",\"candles\":[";
+        for (auto candle = first; candle != candles.end(); ++candle) {
+            json << (candle == first ? "" : ",") << '[' << candle->start << ',' << candle->open << ',' << candle->high
+                 << ',' << candle->low << ',' << candle->close << ',' << candle->volume << ']';
+        }
+
+        const tradematch::DuelAccount account = duel.account(tradematch::Seat::Player);
+        json << "],\"you\":{\"value\":" << worth(tradematch::Seat::Player) << ",\"position\":" << account.position
+             << ",\"buy_room\":" << duel.room(tradematch::Seat::Player, Side::Buy)
+             << ",\"sell_room\":" << duel.room(tradematch::Seat::Player, Side::Sell)
+             << "},\"ai\":{\"value\":" << worth(tradematch::Seat::Ai) << "},\"orders\":[";
+        // In the form of LiveMarket::account(), which the page's chart and order book draw.
+        bool some = false;
+        for (const auto& order : game_.open_orders()) {
+            json << (std::exchange(some, true) ? "," : "") << '[' << order.id << ",0,\""
+                 << tradematch::to_string(order.side) << "\",\"LIMIT\",\"GTC\"," << order.quantity << ',' << order.price
+                 << ",0,0," << order.quantity - order.remaining << ',' << order.remaining << ",\"resting\","
+                 << order.time << ']';
+        }
+        json << "],\"fills\":";
+        fills(json, tradematch::Seat::Player, std::exchange(told_, game_.fills().size()));
+        json << '}';
+        return json.str();
+    }
+
+    // What both sides were worth at the start and after every second since, in cents: [[yours, the AI's], ...].
+    std::string scores() const {
+        std::ostringstream json;
+        json << '[';
+        for (std::size_t second = 0; second < scores_.size(); ++second) {
+            json << (second == 0 ? "" : ",") << '[' << scores_[second].first << ',' << scores_[second].second << ']';
+        }
+        json << ']';
+        return json.str();
+    }
+
+    // How the game ended, once it has: the closing price, what each side held at the bell, and the AI's fills.
+    std::string result() const {
+        const tradematch::Duel& duel = game_.duel();
+        if (!duel.finished()) {
+            return "null";
+        }
+        std::ostringstream json;
+        json << "{\"close\":" << static_cast<tradematch::Price>(duel.mark());
+        for (const auto& [name, seat] :
+             {std::pair{"you", tradematch::Seat::Player}, std::pair{"ai", tradematch::Seat::Ai}}) {
+            json << ",\"" << name << "\":{\"value\":" << worth(seat) << ",\"position\":" << duel.account(seat).position
+                 << '}';
+        }
+        json << ",\"ai_fills\":";
+        fills(json, tradematch::Seat::Ai, 0);
+        json << '}';
+        return json.str();
+    }
+
+    // Everything the player did, for replayDuel() to work the score out again from: ["B" or "S", step, shares, price],
+    // ["X", step, order] for a cancel, and ["M", step, order, price] for a move. Orders are counted from 0.
+    std::string record() const {
+        std::ostringstream json;
+        json << '[';
+        for (std::size_t index = 0; index < game_.actions().size(); ++index) {
+            const tradematch::DuelGame::Action& action = game_.actions()[index];
+            json << (index == 0 ? "" : ",") << "[\"" << kActions.at(static_cast<std::size_t>(action.kind)) << "\","
+                 << action.step;
+            switch (action.kind) {
+                case Kind::Buy:
+                case Kind::Sell:
+                    json << ',' << action.quantity << ',' << action.price << ']';
+                    break;
+                case Kind::Cancel:
+                    json << ',' << action.order << ']';
+                    break;
+                case Kind::Move:
+                    json << ',' << action.order << ',' << action.price << ']';
+                    break;
+            }
+        }
+        json << ']';
+        return json.str();
+    }
+
+    // Plays a recorded game again, and returns what both sides end with and the closing price, or {"error": ...} if the
+    // record can't be one of a game.
+    static std::string replay(unsigned seed, const std::string& level, const emscripten::val& record) {
+        try {
+            tradematch::DuelGame game(seed, level_of(level));
+            game.replay(actions_of(record));
+            std::ostringstream json;
+            json << "{\"you\":" << std::llround(game.duel().value(tradematch::Seat::Player))
+                 << ",\"ai\":" << std::llround(game.duel().value(tradematch::Seat::Ai))
+                 << ",\"close\":" << std::llround(game.duel().mark()) << '}';
+            return json.str();
+        } catch (const std::invalid_argument& error) {
+            return std::string(R"({"error":")") + error.what() + "\"}";
+        }
+    }
+
+private:
+    using Kind = tradematch::DuelGame::Action::Kind;
+    static constexpr std::array<const char*, 4> kActions{"B", "S", "X", "M"};  // by Kind
+
+    static std::vector<tradematch::DuelGame::Action> actions_of(const emscripten::val& record) {
+        if (!record.isArray() || record["length"].as<std::size_t>() > tradematch::DuelGame::kMaxActions) {
+            throw std::invalid_argument("a game is a list of what was done in it, of a thousand things at most");
+        }
+        std::vector<tradematch::DuelGame::Action> actions;
+        for (std::size_t index = 0; index < record["length"].as<std::size_t>(); ++index) {
+            const emscripten::val entry = record[index];
+            const std::string name = entry.isArray() && entry[0].isString() ? entry[0].as<std::string>() : "";
+            const auto known = std::ranges::find(kActions, name);
+            if (known == kActions.end()) {
+                throw std::invalid_argument("a game has something in it that nobody can do");
+            }
+            tradematch::DuelGame::Action action;
+            action.kind = static_cast<Kind>(known - kActions.begin());
+            action.step = whole<std::int64_t>(entry[1]);
+            if (action.kind == Kind::Buy || action.kind == Kind::Sell) {
+                action.quantity = whole<std::int64_t>(entry[2]);
+            } else {
+                action.order = whole<std::size_t>(entry[2]);
+            }
+            if (action.kind != Kind::Cancel) {
+                action.price = whole<tradematch::Price>(entry[3]);
+            }
+            actions.push_back(action);
+        }
+        return actions;
+    }
+
+    static std::string answer(bool done, std::string_view message) {
+        std::ostringstream json;
+        json << "{\"done\":" << (done ? "true" : "false") << ",\"message\":\"" << message << "\"}";
+        return json.str();
+    }
+
+    long long worth(tradematch::Seat seat) const {
+        return std::llround(game_.duel().value(seat));
+    }
+
+    void keep_score() {
+        scores_.emplace_back(worth(tradematch::Seat::Player), worth(tradematch::Seat::Ai));
+    }
+
+    // A side's fills, from the one at `from` on, in the form of LiveMarket::account().
+    void fills(std::ostringstream& json, tradematch::Seat seat, std::size_t from) const {
+        bool some = false;
+        json << '[';
+        for (std::size_t index = from; index < game_.fills().size(); ++index) {
+            const tradematch::DuelGame::Fill& fill = game_.fills()[index];
+            if (fill.seat == seat) {
+                json << (std::exchange(some, true) ? "," : "") << '[' << index << ',' << fill.time << ",0,"
+                     << fill.order_id << ",\"" << tradematch::to_string(fill.side) << "\"," << fill.price << ','
+                     << fill.quantity << ",\"" << (fill.made ? 'M' : 'T') << "\"]";
+            }
+        }
+        json << ']';
+    }
+
+    Tape tape_;
+    std::vector<std::pair<long long, long long>> scores_;  // by second
+    std::size_t told_{0};                                  // fills the page has been told of
+    tradematch::DuelGame game_;                            // last, since the tape hears of its trades while it is made
 };
 
 // The interactive command line: one interpreter that keeps its state from command to command.
@@ -629,6 +920,19 @@ EMSCRIPTEN_BINDINGS(tradematch) {
         .function("cancelAll", &LiveMarket::cancel_all)
         .function("amend", &LiveMarket::amend)
         .function("account", &LiveMarket::account);
+    emscripten::class_<LiveDuel>("LiveDuel")
+        .constructor<unsigned, const std::string&>()
+        .function("step", &LiveDuel::step)
+        .function("snapshot", &LiveDuel::snapshot)
+        .function("send", &LiveDuel::send)
+        .function("cancel", &LiveDuel::cancel)
+        .function("cancelAll", &LiveDuel::cancel_all)
+        .function("move", &LiveDuel::move)
+        .function("scores", &LiveDuel::scores)
+        .function("result", &LiveDuel::result)
+        .function("record", &LiveDuel::record);
+    // A score is worked out from what the player did, never taken from the page.
+    emscripten::function("replayDuel", &LiveDuel::replay);
     emscripten::class_<Terminal>("Terminal").constructor<>().function("run", &Terminal::run);
     // The same transcript the native command line produces for a script, so the golden scenarios can be checked
     // against the WebAssembly build too.

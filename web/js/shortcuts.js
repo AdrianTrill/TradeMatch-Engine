@@ -6,11 +6,12 @@ const LIST = [
   ['Space', 'Pause or resume the market'],
   ['1 2 3', 'Show a stock'],
   ['− +', 'Slow down or speed up'],
-  ['B S', 'Buy or sell on the ticket'],
+  ['B S', 'Buy or sell on the ticket, and at once in a duel'],
+  ['X F', 'In a duel, cancel your orders or close your position'],
   ['L', 'Back to the live chart'],
   ['← → ↑ ↓', 'Move and zoom the chart, once it has the focus'],
   ['T', 'Light or dark theme'],
-  ['M C', 'The market or the command line'],
+  ['M D C', 'The market, the duel, or the command line'],
   ['?', 'This list'],
   ['Esc', 'Close a menu or this list'],
 ];
@@ -18,8 +19,8 @@ const LIST = [
 const typing = (target) => target instanceof HTMLElement
   && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
-// market: keys that act on the market, while it's shown; anywhere: keys that work in either view.
-export function startShortcuts({ market, anywhere, marketShown }) {
+// views: the keys of each view, which work while it's shown; anywhere: keys that work in all of them.
+export function startShortcuts({ views, anywhere, shown }) {
   const dialog = $('#shortcuts');
   for (const [keys, description] of LIST) {
     const term = element('dt');
@@ -60,7 +61,7 @@ export function startShortcuts({ market, anywhere, marketShown }) {
       return;
     }
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    const action = anywhere[key] ?? (marketShown() ? market[key] : undefined);
+    const action = anywhere[key] ?? views[shown()]?.[key];
     if (action) {
       event.preventDefault();
       action();

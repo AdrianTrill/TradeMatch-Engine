@@ -33,14 +33,14 @@ const TABLES = {
 const HISTORY = 240;  // P&L samples kept for the account's chart, one per simulated second
 const FILLS = 200;  // the newest fills listed
 
-const tone = (cents) => (cents > 0.5 ? 'up' : cents < -0.5 ? 'down' : '');
+export const tone = (cents) => (cents > 0.5 ? 'up' : cents < -0.5 ? 'down' : '');
 
-const parseTicks = (value) => {
+export const parseTicks = (value) => {
   const ticks = Math.round(Number(String(value).replace(/[$,\s]/g, '')) * 100);
   return Number.isFinite(ticks) && ticks > 0 ? ticks : null;
 };
 
-const parseShares = (value) => {
+export const parseShares = (value) => {
   const number = Number(String(value).replace(/[,\s]/g, ''));
   return Number.isInteger(number) && number > 0 ? number : null;
 };
@@ -262,19 +262,7 @@ export class Ticket {
       if (view.phase.includes('AUCTION')) {
         estimate = view.auction ? `Joins the auction (${price(view.auction.price)})` : 'Joins the auction';
       } else if (limit !== undefined) {
-        let shares = 0;
-        let cost = 0;
-        for (const [levelPrice, size] of levels) {
-          if (limit !== null && (request.side === 'BUY' ? levelPrice > limit : levelPrice < limit)) {
-            break;
-          }
-          const take = Math.min(size, request.quantity - shares);
-          shares += take;
-          cost += take * levelPrice;
-          if (shares === request.quantity) {
-            break;
-          }
-        }
+        const { shares, cost } = sweep(levels, request.side, request.quantity, limit);
         const rest = request.type === 'MARKET' || request.tif === 'IOC' || request.tif === 'FOK' ? 'expires' : 'rests';
         if (request.tif === 'FOK' && shares < request.quantity) {
           estimate = 'Not all of it now: nothing trades';
@@ -311,11 +299,26 @@ export class Ticket {
   }
 }
 
+// What an order would trade at once against the levels of the other side, at its limit or better unless that is null.
+export function sweep(levels, side, quantity, limit) {
+  let shares = 0;
+  let cost = 0;
+  for (const [levelPrice, size] of levels) {
+    if (shares === quantity || (limit !== null && (side === 'BUY' ? levelPrice > limit : levelPrice < limit))) {
+      break;
+    }
+    const take = Math.min(size, quantity - shares);
+    shares += take;
+    cost += take * levelPrice;
+  }
+  return { shares, cost };
+}
+
 const drawn = new WeakMap();  // table cells, and the HTML each was last given
 
 // Brings a table's body up to date row by row. Rows and cells that haven't changed stay as they are, so that a button
 // in one keeps its focus, and a press on it counts as a click, while the numbers around it move.
-function updateRows(body, rows) {
+export function updateRows(body, rows) {
   const wanted = new Set(rows.map((row) => row.key));
   for (const row of [...body.children]) {
     if (!wanted.has(row.dataset.key)) {
@@ -344,7 +347,7 @@ function updateRows(body, rows) {
 }
 
 // One symbol's position, valued by average cost.
-class Position {
+export class Position {
   constructor() {
     this.shares = 0;
     this.average = 0;  // ticks
