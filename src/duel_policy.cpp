@@ -2,20 +2,47 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 
 namespace tradematch {
 
 namespace {
 
-constexpr double kFullPosition = 1'000.0;  // shares
-constexpr double kDuration = 180.0;        // seconds
-constexpr std::int64_t kThrough = 5;       // ticks past the best price that a trade may go
-constexpr std::int64_t kQuoteSize = 300;   // shares
+constexpr double kFullPosition = 1'000.0;   // shares
+constexpr double kDuration = 180.0;         // seconds
+constexpr std::int64_t kThrough = 5;        // ticks past the best price that a trade may go
+constexpr std::int64_t kQuoteSize = 1'000;  // shares
 
 // Brings a number of any size between -1 and 1, and one of size `half` to a half.
 double squash(double value, double half) noexcept {
     return value / (std::abs(value) + half);
+}
+
+// One layer of the network, whose weights it takes from the front of `weights`. Every output is added up in the order
+// of the inputs, so that its rounding doesn't depend on how a compiler arranges the loops.
+template <std::size_t Outputs, std::size_t Inputs>
+std::array<float, Outputs> layer(const std::array<float, Inputs>& inputs, std::span<const float>& weights) {
+    std::array<float, Outputs> outputs{};
+    for (const float input : inputs) {
+        for (std::size_t output = 0; output < Outputs; ++output) {
+            outputs[output] += input * weights[output];
+        }
+        weights = weights.subspan(Outputs);
+    }
+    for (std::size_t output = 0; output < Outputs; ++output) {
+        outputs[output] += weights[output];
+    }
+    weights = weights.subspan(Outputs);
+    return outputs;
+}
+
+template <std::size_t Size>
+std::array<float, Size> positive_part(std::array<float, Size> values) {
+    for (float& value : values) {
+        value = std::max(value, 0.0F);
+    }
+    return values;
 }
 
 }  // namespace
@@ -107,6 +134,46 @@ DuelMove duel_move(std::size_t choice, const DuelObservation& seen) {
         quote.ask_quantity = kQuoteSize;
     }
     return quote;
+}
+
+DuelPolicy::DuelPolicy(std::span<const std::int16_t> weights) {
+    if (weights.size() != kWeights) {
+        throw std::invalid_argument("the AI's network doesn't have this many weights");
+    }
+    weights_.reserve(kWeights);
+    for (const std::int16_t weight : weights) {
+        weights_.push_back(static_cast<float>(weight) / 4'096.0F);
+    }
+}
+
+std::array<float, kDuelChoices> DuelPolicy::scores(const DuelObservation& seen) const {
+    const auto judge = [this, &seen](Side side) {
+        std::span<const float> weights = weights_;
+        const auto first = positive_part(layer<kHidden>(duel_inputs(seen, side), weights));
+        const auto second = positive_part(layer<kHidden>(first, weights));
+        return layer<kOutputs>(second, weights);
+    };
+    const std::array<float, kOutputs> buyer = judge(Side::Buy);
+    const std::array<float, kOutputs> seller = judge(Side::Sell);
+
+    // In the order of duel_move(): wait, buy, sell, and every bid with every ask.
+    constexpr std::size_t kSizes = kDuelSizes.size();
+    constexpr std::size_t kQuotes = 1 + kDuelQuotes.size();
+    std::array<float, kDuelChoices> scores{};
+    scores[0] = buyer[0] + seller[0];
+    std::copy_n(std::next(buyer.begin()), kSizes, std::next(scores.begin()));
+    std::copy_n(std::next(seller.begin()), kSizes, std::next(scores.begin(), 1 + kSizes));
+    for (std::size_t bid = 0; bid < kQuotes; ++bid) {
+        for (std::size_t ask = 0; ask < kQuotes; ++ask) {
+            scores[1 + (2 * kSizes) + (bid * kQuotes) + ask] = buyer[1 + kSizes + bid] + seller[1 + kSizes + ask];
+        }
+    }
+    return scores;
+}
+
+std::size_t DuelPolicy::choose(const DuelObservation& seen) const {
+    const auto all = scores(seen);
+    return static_cast<std::size_t>(std::ranges::max_element(all) - all.begin());
 }
 
 }  // namespace tradematch

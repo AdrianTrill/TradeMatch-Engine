@@ -10,7 +10,7 @@ ENGINE_SRC := src/cli.cpp src/codec.cpp src/file_io.cpp src/fix.cpp src/fix_gate
 	src/itch.cpp src/itch_feed.cpp src/journal.cpp src/market_data.cpp src/matching_engine.cpp src/order_book.cpp src/pipeline.cpp src/snapshot.cpp \
 	src/socket.cpp
 ENGINE_OBJ := $(ENGINE_SRC:%.cpp=$(OBJ_DIR)/%.o)
-DUEL_OBJ := $(addprefix $(OBJ_DIR)/src/,simulator.o duel.o duel_batch.o duel_policy.o)
+DUEL_OBJ := $(addprefix $(OBJ_DIR)/src/,simulator.o duel.o duel_batch.o duel_levels.o duel_policy.o)
 
 DEMO_BIN := $(BUILD_DIR)/tradematch_demo
 TUI_BIN := $(BUILD_DIR)/tradematch_tui
@@ -72,6 +72,7 @@ ALL_OBJ := $(ENGINE_OBJ) \
 	$(OBJ_DIR)/src/simulator.o \
 	$(OBJ_DIR)/src/duel.o \
 	$(OBJ_DIR)/src/duel_batch.o \
+	$(OBJ_DIR)/src/duel_levels.o \
 	$(OBJ_DIR)/src/duel_policy.o \
 	$(OBJ_DIR)/tests/duel_tests.o \
 	$(OBJ_DIR)/bench/duel_main.o \

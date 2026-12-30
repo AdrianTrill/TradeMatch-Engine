@@ -1,31 +1,31 @@
 {
   "SimpleMaker": {
     "settings": {
-      "distance": 58.90173469654318,
-      "shift": 11.0853333948796,
+      "distance": 56.709551259346725,
+      "shift": 13.928393432550937,
       "size": 100
     },
-    "tuning_mean": -0.06
+    "tuning_mean": -0.4
   },
   "AvellanedaStoikov": {
     "settings": {
-      "gamma": 6.472526220882106e-06,
-      "kappa": 0.01431856530336212,
-      "size": 500
+      "gamma": 0.0012833710400859016,
+      "kappa": 0.004442035779505666,
+      "size": 100
     },
-    "tuning_mean": 1.01
+    "tuning_mean": 0.0
   },
   "OneLineRule": {
     "settings": {
-      "threshold": 0.24296070893438404,
+      "threshold": 0.3035089265995107,
       "through": 0,
       "size": 2000
     },
-    "tuning_mean": 1488.64
+    "tuning_mean": 1437.71
   },
   "LinearForecast": {
     "settings": {
-      "threshold": 3.1439522221500797,
+      "threshold": 3.6983027465694613,
       "through": 5,
       "size": 2000,
       "weights": [
@@ -62,6 +62,6 @@
         0.07640067485550323
       ]
     },
-    "tuning_mean": 1789.53
+    "tuning_mean": 1746.16
   }
 }

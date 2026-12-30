@@ -46,8 +46,10 @@ around, which the other agents can't see. A seed always replays the same market,
 noise traders, momentum traders, and execution traders, the volatility, and the length of each part of the day are all
 arguments, so experiments are a loop away. The execution traders (`execution_traders`, two by default) work large
 parent orders of 3,000 to 30,000 shares in child orders of 100 or 200 shares, which makes order flow persistent, as
-algorithms slicing large orders make it in real markets; `execution_traders=0` turns them off. `step()`, `run()`, and
-`run_day()` release the GIL, so simulators in separate threads run in parallel.
+algorithms slicing large orders make it in real markets; `execution_traders=0` turns them off. `arbitrageurs=1` adds a
+trader who takes the orders that fair value has passed; without one, those orders hold the price back, and the book
+gives away where it is heading for some seconds. `step()`, `run()`, and `run_day()` release the GIL, so simulators in
+separate threads run in parallel.
 
 You can trade in it too. Your orders meet the agents' like any others, and only yours can be replaced or cancelled:
 
@@ -93,6 +95,20 @@ prices and aggressive volume, the side's own cash, shares, and quotes, and the s
 value. A move, of which each side makes at most one a second, holds, quotes a bid and an ask, or buys or sells up to a
 quantity at a price or better. Quotes never take, and every order is cut to fit the position limit. Results depend only
 on the seeds and the moves, not on the number of threads.
+
+The AI that visitors duel against is there too, at three levels, run by the engine as the game runs it:
+
+```python
+ai = tm.duel_ai(tm.DuelLevel.HARD)                                       # or EASY, or MEDIUM
+duels.reset(range(1_024))
+while not duels.finished:
+    seen = duels.observations[:, tm.Seat.AI]
+    duels.moves[:, tm.Seat.AI] = tm.duel_moves(ai.choices(seen), seen)
+    duels.step()
+print((duels.values[:, tm.Seat.AI] - 10_000_000).mean() / 100)           # dollars a game, against nobody
+```
+
+[rl/](https://github.com/AdrianTrill/TradeMatch-Engine/tree/main/rl) trains it and measures how good it is.
 
 ## ITCH replay
 

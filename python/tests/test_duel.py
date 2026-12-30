@@ -89,7 +89,7 @@ def test_the_ai_reads_both_sides_and_its_choices_become_moves():
     assert batch.moves["kind"][:, AI].tolist() == [tm.MoveKind.QUOTE, tm.MoveKind.BUY, tm.MoveKind.SELL]
     assert (batch.moves["bid_quantity"][1, AI], batch.moves["ask_quantity"][2, AI]) == (sizes[0], sizes[-1])
     best, behind = batch.observations["ask_prices"][0, AI, 0], tm.DUEL_QUOTES[-1]
-    assert (batch.moves["ask_price"][0, AI], batch.moves["bid_quantity"][0].tolist()) == (best + behind, [0, 300])
+    assert (batch.moves["ask_price"][0, AI], batch.moves["bid_quantity"][0].tolist()) == (best + behind, [0, 1_000])
     batch.step()
     position = batch.observations["account"]["position"]
     assert position[:, PLAYER].tolist() == [0, 0, 0] and position[1:, AI].tolist() == [sizes[0], -1_000]

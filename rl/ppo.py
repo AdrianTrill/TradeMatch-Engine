@@ -4,12 +4,16 @@ Each round, the network plays a batch of markets it has never seen, from both se
 each move went than it expected, and makes the ones that went better a little more likely. It reads only what a player
 sees: the simulator's fair value is out of its reach here too.
 
-    uv run ppo.py runs/short --rounds 40        # writes trader.pt, and log.jsonl with a line for each check
+    uv run ppo.py runs/full --rounds 1000
+
+The folder gets the network as it was after each of its first steps, while it was still a beginner, and at every check,
+named by how many steps of learning it had taken. log.jsonl gets a line a round.
 """
 
 import argparse
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -19,10 +23,10 @@ from torch import nn
 import evaluate
 import tradematch as tm
 
-GAMES = 512  # a round
-EPOCHS, MINIBATCH = 4, 16_384  # how often a round's moves are learned from, and how many at a time
+GAMES = 1_024  # a round
+EPOCHS, MINIBATCH = 4, 16_384  # how often a round's moves are learned from, and how many each step of learning takes
 RATE = 1e-3  # of learning, falling steadily to 0
-GAMMA, LAMBDA = 0.95, 0.9  # what comes a second later counts for 5% less, so that a move is judged by what soon follows
+GAMMA, LAMBDA = 0.9, 0.9  # what comes a second later counts for 10% less, so a move is judged by what soon follows
 CLIP = 0.2  # a move's chance may change by this share in a round, and no more
 ENTROPY = 0.01  # the reward for keeping its options open
 PENALTY = 2.0  # dollars a second for holding 1,000 shares, and a quarter of that for half as many
@@ -100,7 +104,12 @@ def play_round(trader: Trader, batch: tm.DuelBatch, seeds: range) -> tuple[dict[
     return {name: part.flatten(0, 2) for name, part in played.items()}, (values - evaluate.START) / 100
 
 
-def improve(trader: Trader, optimizer: torch.optim.Optimizer, played: dict[str, torch.Tensor]) -> dict[str, float]:
+def improve(
+    trader: Trader,
+    optimizer: torch.optim.Optimizer,
+    played: dict[str, torch.Tensor],
+    after_a_step: Callable[[], None] = lambda: None,
+) -> dict[str, float]:
     """Learns from a round's moves, and returns how open-minded the trader still is and how far it moved."""
     for _ in range(EPOCHS):
         for some in torch.randperm(len(played["choices"])).split(MINIBATCH):
@@ -115,40 +124,53 @@ def improve(trader: Trader, optimizer: torch.optim.Optimizer, played: dict[str, 
             (error / 2 - gain - ENTROPY * entropy).backward()
             nn.utils.clip_grad_norm_(trader.parameters(), 0.5)
             optimizer.step()
+            after_a_step()
     return {"entropy": entropy.item(), "change": (change - 1).abs().mean().item()}
 
 
 def train(folder: Path, rounds: int, seed: int, games: int = GAMES, check_every: int = 10, **market) -> Trader:
     torch.manual_seed(seed)
-    trader, batch = Trader(), tm.DuelBatch(games, **market)
-    optimizer = torch.optim.Adam(trader.parameters(), lr=RATE, eps=1e-5)
+    trader, batch, steps = Trader(), tm.DuelBatch(games, **market), 0
+    optimizer = torch.optim.Adam(trader.parameters(), eps=1e-5)
     first, start = seed * 50_000_000, time.perf_counter()
     assert first + rounds * games <= evaluate.TRAINING.stop - 2_000, "the last ones are the forecast's"
     folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "log.jsonl").open("w") as log:
+
+    def save() -> None:
+        torch.save(trader.state_dict(), folder / f"step-{steps:06}.pt")
+
+    def count_a_step() -> None:
+        nonlocal steps
+        steps += 1
+        if number == 1:
+            save()
+
+    with (folder / "log.jsonl").open("w", buffering=1) as log:  # line by line, to follow along
         for number in range(1, rounds + 1):
             optimizer.param_groups[0]["lr"] = RATE * (1 - (number - 1) / rounds)
             played, profits = play_round(trader, batch, range(first, first + games))
             first += games
             line = {"round": number, "games": number * games, "while_learning": profits.mean()}
-            line |= improve(trader, optimizer, played)
+            line |= improve(trader, optimizer, played, count_a_step) | {"steps": steps}
             if number % check_every == 0 or number in (1, rounds):
-                check = evaluate.play(trader.play, evaluate.TUNING[:2_000], **market)
-                line["tuning"], line["margin"] = evaluate.mean_and_margin(check)
+                profits = evaluate.play(trader.play, evaluate.TUNING[:2_000], **market)
+                line["tuning"], line["margin"] = evaluate.mean_and_margin(profits)
                 line["seconds"] = time.perf_counter() - start
                 print(
                     "round {round:4}  {games:9,} games  {seconds:6,.0f} s   ${tuning:5,.0f} ± {margin:.0f} on the "
                     "tuning markets   ${while_learning:5,.0f} while learning   entropy {entropy:.2f}".format(**line),
                     flush=True,
                 )
-                torch.save(trader.state_dict(), folder / "trader.pt")
+                save()
             log.write(json.dumps({name: round(float(value), 4) for name, value in line.items()}) + "\n")
     return trader
 
 
-def load(folder: Path) -> Trader:
+def load(folder: Path, steps: int | None = None) -> Trader:
+    """The trader as it was after so many steps of learning, or at the end."""
+    file = sorted(folder.glob("step-*.pt"))[-1] if steps is None else folder / f"step-{steps:06}.pt"
     trader = Trader()
-    trader.load_state_dict(torch.load(folder / "trader.pt", weights_only=True))
+    trader.load_state_dict(torch.load(file, weights_only=True))
     return trader
 
 
@@ -158,4 +180,4 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=40)
     parser.add_argument("--seed", type=int, default=1)
     options = parser.parse_args()
-    train(options.folder, options.rounds, options.seed)
+    train(options.folder, options.rounds, options.seed, check_every=max(10, options.rounds // 40))

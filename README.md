@@ -320,6 +320,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   ├── codec.cpp
 │   ├── duel.cpp
 │   ├── duel_batch.cpp
+│   ├── duel_levels.cpp
 │   ├── duel_policy.cpp
 │   ├── file_io.cpp
 │   ├── fix.cpp
@@ -395,6 +396,8 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   ├── README.md
 │   ├── compare.py
 │   ├── evaluate.py
+│   ├── export.py
+│   ├── final.py
 │   ├── ppo.py
 │   ├── pyproject.toml
 │   ├── strategies.py
@@ -573,6 +576,8 @@ make scenarios                                    # check every scenario against
 | Execution traders | Are handed a parent order of 3,000 to 30,000 shares on a random side every few seconds, and work it over one to five seconds in child orders of 100 or 200 shares, the way execution algorithms slice large orders. A schedule spreads the parent evenly over its horizon: one child waits at the best price on its own side, and IOC limits at or through the touch catch up with the schedule. This makes order flow persistent, as it is in real markets |
 | Whale | Works large icebergs that show 300 to 500 shares at a time, and parks stop and stop-limit orders 8 to 20 ticks beyond fair value |
 
+A sixth kind is off by default. **Arbitrageurs** (`SimulationConfig::arbitrageurs`) take the orders that fair value has passed, within about 50 ms. Without them those orders stay until other traders happen to use them up, and hold the price back meanwhile: over 200 markets, the best bid or ask was more than two ticks on the wrong side of fair value 30% of the time, against 0.3% with one arbitrageur. That lag is what makes the default market predictable from its order book.
+
 Every simulated day is a full exchange session: an opening call auction, continuous trading, a closing call auction, then day-order expiry before the next open. During the auctions the screen shows the indicative price, matched volume, and surplus as orders arrive. Every agent order carries an owner and self-trade prevention, and the `STP` counter shows how often an agent would have traded with itself.
 
 Orders can also come from outside the simulation: `MarketSimulator::submit`, `cancel`, and `replace` send them at the current simulated time, under the simulator's own order IDs. They meet the agents' orders like any other, are journaled with theirs, and count in the stats, while cancels and replaces reach only outside orders. The [browser playground](#try-it-in-your-browser) uses them to let visitors trade, and they are part of the [Python bindings](#python-and-market-microstructure).
@@ -619,7 +624,7 @@ A `Duel` ([include/tradematch/duel.hpp](include/tradematch/duel.hpp)) is a game 
 
 A game depends only on its seed and on what the two sides send, so replaying their orders replays it exactly, on every platform. `DuelBatch` ([include/tradematch/duel_batch.hpp](include/tradematch/duel_batch.hpp)) plays many games side by side on a pool of threads, one second at a time, which is how a program can learn to play from [Python](#python-and-market-microstructure) at [about 150 games a second](#simulating-duels).
 
-[rl/](rl/README.md) trains an AI to play them with reinforcement learning, and compares it with the Avellaneda-Stoikov formula and simpler strategies on the same markets. What it reads and the moves it can choose are defined once, in C++ ([include/tradematch/duel_policy.hpp](include/tradematch/duel_policy.hpp)), so its training and the game can't disagree about them.
+[rl/](rl/README.md) trains an AI to play them with reinforcement learning, and compares it with the Avellaneda-Stoikov formula and simpler strategies on the same markets. What it reads and the moves it can choose are defined once, in C++ ([include/tradematch/duel_policy.hpp](include/tradematch/duel_policy.hpp)), so its training and the game can't disagree about them. Its network runs in the engine too, on arithmetic that every platform rounds alike: the same position gets the same move natively, in the browser, and wherever a score is checked. It comes in three levels, `duel_ai(DuelLevel::Easy)`, `Medium`, and `Hard`, which are one training run's network early on, a little later, and at the end.
 
 ## Journal, Snapshots, and Replay
 
@@ -964,6 +969,7 @@ The simulator suite ([tests/simulator_tests.cpp](tests/simulator_tests.cpp)) run
 - auctions attract an indicative price and execute, and each finished day records its closing price
 - the agents produce a busy, valid market: over 10,000 requests a simulated minute without a single reject, self-trade prevention at work, a deep book, and prices that track fair value
 - the execution traders' requests, picked out of a journaled day by owner, are IOC and DAY limit orders of 100 or 200 shares, sent only in continuous trading, many to each parent; the lag-1 autocorrelation of aggressive order signs is above 0.4 with them and below 0.25 without, and the market they make replays identically
+- one arbitrageur cuts the time that old orders hold the price back at least twentyfold
 - with separate random streams, however a visitor trades, the fair value takes the same path, and after one small trade over 99% of the prints from the next second on are the same as if nobody had visited; with one generator the same trades do change the fair value, which shows that the check can tell
 
 CTest also runs the terminal UI headless for 60 frames as a smoke test.
@@ -975,6 +981,7 @@ The duel suite ([tests/duel_tests.cpp](tests/duel_tests.cpp)) checks the rules o
 - a second move within a second is refused, quotes never take, and a quote that stays at its price keeps its place in the queue
 - neither side can reach the other's orders or the agents', and random play that presses against the position limit never gets past it, with resting orders, waiting stops, and replaces all counted
 - what the AI reads of a market as a seller is, to the bit, what it reads of the market's mirror image as a buyer, so it can't favor a side, and each of its choices is the move it stands for
+- the AI's network adds up as worked out by hand, and every choice that each of its levels makes in a whole game is pinned, for every CI platform to reproduce
 - a game reproduces its golden result on every CI platform, and plays the same alone, in a batch, and on 1, 3, or 8 threads, second by second
 
 Mutation testing checked these tests and the simulator's: each of 15 bugs planted in the duels and the random streams made one of them fail, down to a thousandth of the fair value leaking into one observed price.
@@ -1143,7 +1150,7 @@ Every push runs three workflows:
 | CI | Format | `clang-format --dry-run --Werror` on every source file |
 | CI | Lint | `clang-tidy` with the bugprone, performance, modernize, readability, and clang-analyzer families as errors, the Python binding included |
 | CI | Python / Linux, macOS, Windows | The Python package built with warnings as errors, then its pytest suite; on Linux, the notebook executed end to end |
-| CI | Python / Training | The training code's tests, with the versions `rl/uv.lock` pins: the formula against worked examples, no market with two uses, and PPO learning a small problem |
+| CI | Python / Training | The training code's tests, with the versions `rl/uv.lock` pins: the formula against worked examples, no market with two uses, PPO learning a small problem, and the engine choosing exactly as PyTorch does |
 | CI | Smoke tests | Every scenario's transcript matches its golden file. `tradematch_benchmark`, `tradematch_pipeline_benchmark`, and `tradematch_duel_benchmark` run short workloads, `tradematch_tui` renders 60 frames headless, and a journaled session replays to the same state hash, under CTest on every platform. The pipeline benchmark also checks its book against a single-threaded replay, and the duel benchmark that games end the same on any number of threads |
 | CI | Coverage | Engine line coverage must stay at or above 95% (currently 97% of lines and 86% of branches); the HTML report is uploaded as an artifact and the summary appears on the run page |
 | Fuzz | Differential soak | 10 million random operations compared against the reference book |

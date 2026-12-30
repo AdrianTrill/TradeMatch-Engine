@@ -13,6 +13,7 @@ PROGRESS = range(600_000_000, 600_010_000)  # reports while the work goes on
 FINAL_TEST = range(900_000_000, 900_010_000)  # played once, when everything is settled
 
 START = 10_000_000  # the cents each side starts with
+AT_ONCE = 1_000  # games, whose order books take about 0.7 GB: a laptop may have other things to do
 
 # Fills in one seat's moves from what it sees: an observation and a move for each game.
 Strategy = Callable[[np.ndarray, np.ndarray], None]
@@ -28,6 +29,9 @@ def play_both(ai: Strategy, player: Strategy, seeds: Sequence[int], **market) ->
 
     `market` changes the market itself, with DuelBatch's arguments, such as volatility=0.7.
     """
+    if len(seeds) > AT_ONCE:
+        parts = [play_both(ai, player, seeds[at : at + AT_ONCE], **market) for at in range(0, len(seeds), AT_ONCE)]
+        return tuple(np.concatenate(seat) for seat in zip(*parts))
     batch = tm.DuelBatch(len(seeds), **market)
     batch.reset(seeds)
     while not batch.finished:
@@ -40,6 +44,8 @@ def play_both(ai: Strategy, player: Strategy, seeds: Sequence[int], **market) ->
 
 def play(strategy: Strategy, seeds: Sequence[int], **market) -> np.ndarray:
     """The dollars a strategy makes in each seed's market with nobody in the other seat."""
+    if strategy is hold:  # which there is no need to play out
+        return np.zeros(len(seeds))
     return play_both(strategy, hold, seeds, **market)[0]
 
 

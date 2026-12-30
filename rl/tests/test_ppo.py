@@ -58,9 +58,13 @@ def test_what_goes_better_than_expected_becomes_likelier():
 def test_training_is_repeatable_and_a_saved_trader_plays_the_same(tmp_path):
     first, again = (ppo.train(tmp_path / name, rounds=2, seed=3, games=8, check_every=5, seconds=5) for name in "ab")
     assert all(torch.equal(a, b) for a, b in zip(first.state_dict().values(), again.state_dict().values()))
+    # Each round is one batch, learned from four times. The first round's steps are kept, and then every check.
+    assert sorted(file.name for file in (tmp_path / "a").glob("*.pt")) == [f"step-{n:06}.pt" for n in (1, 2, 3, 4, 8)]
     batch = tm.DuelBatch(50, seconds=5)
     batch.reset(range(50))
-    seen, moves, saved = batch.observations[:, 0], np.zeros_like(batch.moves[:, 0]), np.zeros_like(batch.moves[:, 0])
+    seen, moves, reloaded = (batch.observations[:, 0], *(np.zeros_like(batch.moves[:, 0]) for _ in range(2)))
     first.play(seen, moves)
-    ppo.load(tmp_path / "a").play(seen, saved)
-    assert (moves == saved).all()
+    ppo.load(tmp_path / "a").play(seen, reloaded)
+    assert (moves == reloaded).all()
+    beginner = ppo.load(tmp_path / "a", 1)
+    assert not torch.equal(beginner.policy[0].weight, first.policy[0].weight)

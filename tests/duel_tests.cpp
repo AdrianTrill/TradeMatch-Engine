@@ -715,14 +715,84 @@ void test_the_ai_choices_are_moves() {
     expect(none.kind == DuelMove::Kind::Quote && none.bid_quantity == 0 && none.ask_quantity == 0,
            "Then comes having no quotes at all.");
     const DuelMove both = quote(1, 4);
-    expect(both.bid_price == 10'000 && both.ask_price == 10'006 && both.bid_quantity == 300 && both.ask_quantity == 300,
+    expect(both.bid_price == 10'000 && both.ask_price == 10'006 && both.bid_quantity == 1'000 &&
+               both.ask_quantity == 1'000,
            "Then every bid with every ask: here one a tick inside the market, and one five ticks behind it.");
     const DuelMove one = quote(2, 0);
-    expect(one.bid_price == 9'999 && one.bid_quantity == 300 && one.ask_quantity == 0,
+    expect(one.bid_price == 9'999 && one.bid_quantity == 1'000 && one.ask_quantity == 0,
            "Or one of them alone, here at the best price.");
     expect(tradematch::kDuelChoices == 34 && quote(4, 4).ask_price == 10'006 &&
                throws<std::out_of_range>([&seen] { tradematch::duel_move(tradematch::kDuelChoices, seen); }),
            "There should be no more choices.");
+}
+
+void test_the_network_adds_up() {
+    // Weights that are all 0 but for a few, so that the scores can be worked out by hand: the first hidden unit is the
+    // position plus a half, the next layer passes it on, and the outputs are waiting, buying 200, and quoting no bid or
+    // ask, at 1, 2, and 3 times that.
+    constexpr std::size_t kHidden = tradematch::DuelPolicy::kHidden;
+    constexpr std::size_t kOutputs = tradematch::DuelPolicy::kOutputs;
+    constexpr std::size_t kPosition = 55;
+    constexpr std::int16_t kOne = 4'096;
+    std::vector<std::int16_t> weights(tradematch::DuelPolicy::kWeights);
+    weights[kPosition * kHidden] = kOne;
+    weights[tradematch::kDuelInputs * kHidden] = kOne / 2;
+    const std::size_t second = (tradematch::kDuelInputs + 1) * kHidden;
+    weights[second] = kOne;
+    const std::size_t last = second + ((kHidden + 1) * kHidden);
+    weights[last] = kOne;
+    weights[last + 1] = 2 * kOne;
+    weights[last + 5] = 3 * kOne;
+    const tradematch::DuelPolicy policy(weights);
+
+    DuelObservation seen;
+    seen.mids.fill(10'000.0);
+    seen.account.position = 250;  // a buyer's view has 0.25 + 0.5 = 0.75 in the first unit, and a seller's 0.25
+    const auto scores = policy.scores(seen);
+    expect(scores[0] == 0.75F + 0.25F, "Waiting should be worth what both sides think of it.");
+    expect(scores[1] == 1.5F && scores[2] == 0.0F && scores[5] == 0.5F,
+           "Buying should be worth what the buyer's view says, and selling what the seller's does.");
+    expect(scores[9] == 2.25F + 0.75F && scores[10] == 2.25F && scores[14] == 0.75F && scores[15] == 0.0F,
+           "A pair of quotes should be worth its bid and its ask together.");
+    expect(policy.choose(seen) == 9U, "It should choose the best score.");
+    seen.account.position = 1'000;  // now a seller's view has a half less than nothing, which counts as nothing
+    expect(policy.scores(seen)[0] == 1.5F, "A hidden unit should never be negative.");
+    expect(kOutputs == 10U && throws<std::invalid_argument>([&weights] {
+               weights.pop_back();
+               const tradematch::DuelPolicy short_of_one(weights);
+           }),
+           "Every weight should be needed.");
+}
+
+// Every choice a level makes in a whole game, and what it ends the game with, as one number (FNV-1a).
+std::uint64_t fingerprint_of(tradematch::DuelLevel level, std::uint64_t seed) {
+    Duel duel(game(seed));
+    std::uint64_t fingerprint = 0xCBF29CE484222325ULL;
+    const auto add = [&fingerprint](std::uint64_t value) {
+        fingerprint = (fingerprint ^ value) * 0x100000001B3ULL;
+    };
+    while (duel.open()) {
+        const DuelObservation seen = duel.observe(Seat::Ai);
+        const std::size_t choice = tradematch::duel_ai(level).choose(seen);
+        add(choice);
+        duel.move(Seat::Ai, tradematch::duel_move(choice, seen));
+        duel.run_second();
+    }
+    duel.run_second();
+    add(static_cast<std::uint64_t>(duel.value(Seat::Ai)));
+    return fingerprint;
+}
+
+void test_the_ai_plays_the_same_everywhere() {
+    // The score check replays a visitor's game with the AI in it, so every platform must see it make the same choices.
+    using enum tradematch::DuelLevel;
+    const std::array<std::uint64_t, 3> played{fingerprint_of(Easy, 77),
+                                              fingerprint_of(Medium, 77),
+                                              fingerprint_of(Hard, 77)};
+    expect(played == std::array<std::uint64_t, 3>{0xBE8D686E0B063E03U, 0xE4B18799ECED0EC0U, 0x18EA4E50AADADE46U},
+           "The AI should play as it does everywhere, but its games have the fingerprints " +
+               std::to_string(played[0]) + ", " + std::to_string(played[1]) + ", and " + std::to_string(played[2]) +
+               ".");
 }
 
 struct TestCase {
@@ -746,6 +816,8 @@ int run_all_tests() {
         {"the_ai_reads_what_is_on_the_book", test_the_ai_reads_what_is_on_the_book},
         {"the_ai_cannot_favor_a_side", test_the_ai_cannot_favor_a_side},
         {"the_ai_choices_are_moves", test_the_ai_choices_are_moves},
+        {"the_network_adds_up", test_the_network_adds_up},
+        {"the_ai_plays_the_same_everywhere", test_the_ai_plays_the_same_everywhere},
     };
 
     std::size_t failures = 0;

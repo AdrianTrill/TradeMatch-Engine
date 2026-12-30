@@ -7,15 +7,18 @@ This folder trains the AI for [duels](../README.md#duels) and measures how good 
 | [ppo.py](ppo.py) | The network and how it learns |
 | [strategies.py](strategies.py) | What it is measured against: a simple market maker, the Avellaneda-Stoikov formula, a one-line rule, and a linear forecast |
 | [tune.py](tune.py) | Finds the best settings for each of those, with the same budget |
-| [evaluate.py](evaluate.py) | Which markets are for what, and how strategies play and are compared |
-| [compare.py](compare.py) | Puts the AI and the others side by side |
+| [export.py](export.py) | Writes the AI's three levels into the engine |
+| [final.py](final.py) | The final test, which runs once |
+| [evaluate.py](evaluate.py), [compare.py](compare.py) | Which markets are for what, how strategies play and are compared, and a comparison for while the work goes on |
 
 ```bash
 cd rl
-uv sync                                # Python 3.12, PyTorch, NumPy, and the engine, built from this repository
-uv run ppo.py runs/short --rounds 150  # trains, and says how it is doing every ten rounds
-uv run tune.py                         # finds the others' settings, and writes tuned.json
-uv run compare.py runs/short           # the table below
+uv sync                                     # Python 3.12, PyTorch, NumPy, and the engine, built from this repository
+uv run ppo.py runs/full --rounds 1000       # trains on a million games, and says how it is doing
+uv run tune.py                              # finds the others' settings, and writes tuned.json
+uv run compare.py runs/full                 # the AI and the others, side by side
+uv run export.py runs/full 48 64 92000      # Easy, Medium, and Hard, into src/duel_levels.cpp
+uv run final.py                             # shows the final test's result
 uv run pytest
 ```
 
@@ -23,15 +26,35 @@ uv run pytest
 
 Once a second it reads what a player sees: ten levels of the order book on each side, how the price moved over the last 30 seconds, its own quotes and position, and the time left. It never sees the simulator's hidden fair value, in training or in play.
 
-It then makes one of 34 choices: wait, buy or sell 200 to 2,000 shares at once, or quote 300 shares on either side or both, from a tick inside the best price to five ticks behind it. What it reads and what it can choose are defined once, in C++ ([duel_policy.hpp](../include/tradematch/duel_policy.hpp)), so training and the game can't disagree about them.
+It then makes one of 34 choices: wait, buy or sell 200 to 2,000 shares at once, or quote 1,000 shares on either side or both, from a tick inside the best price to five ticks behind it. What it reads, what it can choose, and the network itself are defined in C++ ([duel_policy.hpp](../include/tradematch/duel_policy.hpp)), with only arithmetic that every platform rounds alike, so it makes the same moves in the browser, in the tests, and wherever a score is checked. Its 8,650 weights are 16-bit numbers inside the engine, and a decision takes about 3 microseconds.
 
 The network reads each market twice with the same weights, once as a buyer and once as a seller, whose view is the exact mirror image. That halves what there is to learn, and means it can't pick up a habit of buying from markets that happened to rise.
 
 ## How it learns
 
-Its reward each second is the change in its account's value, less a penalty for holding a large position: $2 a second for 1,000 shares, and a quarter of that for 500. The penalty costs it nothing. In short trial runs, the AI made about $70 more a game with it than without, while holding a third fewer shares.
+Its reward each second is the change in its account's value, less a penalty for holding a large position: $2 a second for 1,000 shares, and a quarter of that for 500. It plays 1,024 new markets a round, from both seats, and learns from the 369,000 moves it made there. What follows a move counts for less the later it comes, by 10% a second, since the book says little about what happens much later.
 
-It plays 512 new markets a round, from both seats, and learns from the 184,000 moves it made there. What follows a move counts for less the later it comes, by 5% a second, since the book says little about what happens much later.
+The design was settled in about 30 trial runs of 20,000 to 77,000 games, scored on the same 2,000 tuning markets. Two runs that differ only in their random seed can end up $30 apart, so only the larger differences mean anything:
+
+| Change | Effect on its profit a game |
+| --- | ---: |
+| Quotes of 1,000 shares instead of 300 | +82 ± 10 |
+| No penalty for a large position, in runs of 20,000 games | -72 ± 11 |
+| Twice the penalty | -44 ± 6 |
+| No quotes at all, in runs of 77,000 games | about -140 |
+| A third of the exploration (entropy) | -53 ± 6 |
+| A network twice as wide | +4 ± 5 |
+
+## Its three levels
+
+They are one training run's network at three points: after 48 and 64 of the small steps in which it learns from its first 1,024 games, and at the end, after 92,000. It gets good quickly, so the beginners have to be caught early. They were chosen by playing them against rough stand-ins for visitors, who act every few seconds on what the screen showed a second before. Real visitors will differ:
+
+| | Easy | Medium | Hard |
+| --- | ---: | ---: | ---: |
+| Dollars it makes alone, on 1,000 tuning markets | 485 | 948 | 2,168 |
+| Someone who does nothing ends ahead of it | 25% | 6% | 0% |
+| Someone who follows the trend | 35% | 10% | 0% |
+| Someone who reads the best prices every 4 seconds | 45% | 26% | 1% |
 
 ## What it is measured against
 
@@ -43,38 +66,20 @@ It plays 512 new markets a round, from both seats, and learns from the 184,000 m
 
 The last two are there because the formula alone would be too easy. Market makers in this simulator never trade through old orders, so after the fair value moves, those orders have to be used up before the price can follow, and until then the book shows where it is heading. Anyone can see that, and the formula ignores it.
 
-## Results so far
-
-A short run: 150 rounds, or 77,000 games, which took 18 minutes on an Apple M4 that was busy with other work. These are 2,000 progress markets that no strategy was trained or tuned on, in dollars a game, with 95% confidence intervals. In the last two columns, the AI is compared with each of the others on the same markets, then plays against each in one market.
-
-| | Alone in the market | The AI makes more by | The AI wins |
-| --- | ---: | ---: | ---: |
-| **The AI** | **2,001 ± 29** | | |
-| Nothing | 0 | 2,001 ± 29 | 100% |
-| Simple market maker | 0 ± 1 | 2,001 ± 29 | 100% |
-| Avellaneda-Stoikov | 1 ± 2 | 2,000 ± 29 | 100% |
-| One-line rule | 1,461 ± 31 | 540 ± 17 | 94% |
-| Linear forecast | 1,766 ± 32 | 235 ± 15 | 76% |
-
-It isn't one lucky run: a second one, trained from another seed on other markets, came out 222 ± 15 ahead of the forecast. Training levels off, though. The AI was at $1,784 on the tuning markets after 10 rounds, $1,920 after 40, and $1,993 after 100, against $2,001 at the end.
-
-**The formula ends up doing nothing, and that is its best.** Resting orders once a second loses money in this market, at every distance tried: $990 a game at the best prices, $177 ten ticks behind them, and $19 at thirty. A quote is stale for up to a second, and it fills mostly when the price is about to run through it: a share that a maker quoting a tick from the middle gets is worth 3.5 cents less five seconds later. So the best settings of the formula and of the simple maker quote 60 to 70 ticks away, where nothing reaches them.
-
-**What the AI does differently.** It takes when the book leans, as the forecast does, but about 40% of the 49,000 shares its position changes by in a game come from seconds in which it only rests orders, which it places where and when they pay. It also holds 540 shares on average, against the forecast's 970, so it makes more with about half as much at stake.
-
-## Limits
-
-- **The edge is this simulator's.** The book gives the price away for seconds because no one here picks off old orders. In real markets, someone does so at once.
-- **More work has gone into the AI than into its rivals so far**: about 500,000 games of trial runs, against 58,000 for tuning each of the others. That has to be evened out before the final test.
-- Markets with other settings, such as more news or fewer market makers, are still to be tested.
+Each one's settings are the best of 768 drawn at random, over 307,000 games. For comparison, the AI's design took about 1.3 million games of trials, and its training another million.
 
 ## Which markets are for what
 
 | Seeds | Use |
 | --- | --- |
-| 0 to 499,999,999 | Training. Each market is played once |
+| 0 to 499,999,999 | Training. A run plays each market once |
 | 500,000,000 to 500,009,999 | Tuning: every setting is chosen on these, the AI's included |
-| 600,000,000 to 600,009,999 | Progress reports, such as the table below |
-| 900,000,000 to 900,009,999 | The final test, which will be run once |
+| 600,000,000 to 600,009,999 | Progress reports, while the work went on |
+| 900,000,000 to 900,009,999 | The final test, run once |
 
 Strategies are compared in pairs, on the same markets. What a market does to both then cancels out, and a difference that would take tens of thousands of separate games to see shows up in two thousand.
+
+## The final test
+
+It hasn't been run yet. The AI, its levels, and the others' settings are committed first, so that nothing can be changed after seeing how it went.
+

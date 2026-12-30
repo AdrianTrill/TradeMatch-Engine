@@ -515,6 +515,38 @@ void test_execution_traders_make_order_flow_persistent() {
     }
 }
 
+// How much of a minute's continuous trading the market spends with a best price that the fair value has passed by more
+// than two ticks.
+double share_passed(std::uint64_t seed, std::size_t arbitrageurs) {
+    auto config = short_day(seed);
+    config.continuous = 60 * kSecond;
+    config.random_streams = tradematch::RandomStreams::Separate;
+    config.arbitrageurs = arbitrageurs;
+    tradematch::MarketSimulator sim(config);
+    int steps = 0;
+    int passed = 0;
+    while (sim.now() < 60 * kSecond) {
+        sim.step();
+        const auto top = sim.feed().top_of_book(sim.symbol(0));
+        if (sim.session() == tradematch::SessionPhase::Continuous && top.bid_price && top.ask_price) {
+            ++steps;
+            passed += *top.ask_price < sim.fair_value(0) - 2 || *top.bid_price > sim.fair_value(0) + 2 ? 1 : 0;
+        }
+    }
+    expect(sim.stats().rejects == 0U, "Arbitrageurs shouldn't send orders that are rejected.");
+    return static_cast<double>(passed) / static_cast<double>(steps);
+}
+
+void test_arbitrageurs_take_what_the_fair_value_has_passed() {
+    for (const std::uint64_t seed : {51U, 52U}) {
+        const double without = share_passed(seed, 0);
+        const double with = share_passed(seed, 1);
+        expect(without > 0.1 && with < without / 20.0,
+               "Old orders should hold the price back for much less of the time, but do for " + std::to_string(with) +
+                   " of it with an arbitrageur and " + std::to_string(without) + " without.");
+    }
+}
+
 struct TestCase {
     const char* name;
     std::function<void()> run;
@@ -531,6 +563,7 @@ int run_all_tests() {
         {"outside_orders_trade_with_the_agents", test_outside_orders_trade_with_the_agents},
         {"execution_traders_slice_parent_orders", test_execution_traders_slice_parent_orders},
         {"execution_traders_make_order_flow_persistent", test_execution_traders_make_order_flow_persistent},
+        {"arbitrageurs_take_what_the_fair_value_has_passed", test_arbitrageurs_take_what_the_fair_value_has_passed},
     };
 
     std::size_t failures = 0;

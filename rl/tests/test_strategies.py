@@ -67,6 +67,14 @@ def test_settings_may_differ_from_game_to_game():
     assert together[0] == 0 and together.tolist() == alone
 
 
+def test_doing_nothing_makes_nothing_and_leaves_the_market_alone():
+    seeds, rule = evaluate.TRAINING[-4:], strategies.OneLineRule(0.3, 0, 1_000)
+    idle, busy = evaluate.play_both(evaluate.hold, rule, seeds, seconds=20)
+    assert (idle == 0).all() and (evaluate.play(evaluate.hold, seeds) == idle).all()
+    # So whoever plays against it makes what it would alone, from either seat.
+    assert (busy == evaluate.play(rule, seeds, seconds=20)).all() and (busy != 0).any()
+
+
 def test_no_market_has_two_uses():
     ranges = [evaluate.TRAINING, evaluate.TUNING, evaluate.PROGRESS, evaluate.FINAL_TEST]
     assert all(before.stop <= after.start for before, after in zip(ranges, ranges[1:]))
@@ -92,8 +100,9 @@ def test_tuning_finds_the_best_setting(monkeypatch):
     assert settings["size"] == pytest.approx(7, abs=1.5)
 
 
-def test_scores_keep_each_settings_games_apart(monkeypatch):
-    monkeypatch.setattr(tune, "AT_ONCE", 6)
+@pytest.mark.parametrize("at_once", [6, 2])  # games: two settings together, or one in parts
+def test_scores_keep_each_settings_games_apart(monkeypatch, at_once):
+    monkeypatch.setattr(evaluate, "AT_ONCE", at_once)
     seeds, sizes = evaluate.TRAINING[-3:], np.array([0, 300, 1_000, 2_000])
     settings = {"threshold": np.full(4, 0.3), "through": np.zeros(4, int), "size": sizes}
     alone = [evaluate.play(strategies.OneLineRule(0.3, 0, size), seeds).mean() for size in sizes]

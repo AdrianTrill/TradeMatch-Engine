@@ -19,6 +19,8 @@ def head_to_head(one: evaluate.Strategy, other: evaluate.Strategy, seeds) -> np.
 
     They play it twice and trade seats in between, since the player's orders go first when both move at once.
     """
+    if other is evaluate.hold:
+        return evaluate.play(one, seeds)
     first, second = evaluate.play_both(one, other, seeds), evaluate.play_both(other, one, seeds)
     return np.stack([first[0] - first[1], second[1] - second[0]])
 

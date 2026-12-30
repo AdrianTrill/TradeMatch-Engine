@@ -57,7 +57,8 @@ struct MarketSimulator::Agent {
         Noise,
         Momentum,
         Whale,
-        Execution
+        Execution,
+        Arbitrage
     };
 
     Kind kind{Kind::Noise};
@@ -130,10 +131,19 @@ MarketSimulator::MarketSimulator(SimulationConfig config, JournalWriter* journal
     }
     Agent whale;
     whale.kind = Agent::Kind::Whale;
-    whale.owner = owner;
+    whale.owner = owner++;
     whale.activity = 0.0015;
     whale.size = 5'000;
     agents_.push_back(std::move(whale));
+    // Last, so that the other agents, and their random streams, are the same without them.
+    for (std::size_t index = 0; index < config_.arbitrageurs; ++index) {
+        Agent arbitrage;
+        arbitrage.kind = Agent::Kind::Arbitrage;
+        arbitrage.owner = owner++;
+        arbitrage.activity = 0.2;  // it notices within 50 ms or so
+        arbitrage.size = 50'000;
+        agents_.push_back(std::move(arbitrage));
+    }
 
     enter_phase(SessionPhase::OpeningAuction);
 }
@@ -277,6 +287,9 @@ void MarketSimulator::act(Agent& agent, std::size_t index) {
             break;
         case Agent::Kind::Execution:
             trade_execution(agent, index);
+            break;
+        case Agent::Kind::Arbitrage:
+            trade_arbitrage(agent, index);
             break;
     }
 }
@@ -533,6 +546,28 @@ void MarketSimulator::trade_execution(Agent& agent, std::size_t index) {
         if (filled < size) {
             break;
         }
+    }
+}
+
+// Takes the orders that the fair value has passed by a tick or more, on whichever side they are. Without anyone doing
+// so, they stay until other traders happen to use them up, and hold the price back meanwhile, since market makers never
+// quote through them.
+void MarketSimulator::trade_arbitrage(Agent& agent, std::size_t index) {
+    if (phase_ != SessionPhase::Continuous) {
+        return;
+    }
+    const Instrument& instrument = symbols_[index];
+    const OrderBook& book = engine_.book(instrument.id);
+    const Price buy_limit = tick(instrument.fair - 1.0);
+    const Price sell_limit = tick(instrument.fair + 1.0);
+    if (const auto ask = book.best_ask(); ask && *ask <= buy_limit) {
+        send(agent,
+             index,
+             OrderRequest{0, Side::Buy, OrderType::Limit, agent.size, buy_limit, TimeInForce::ImmediateOrCancel});
+    } else if (const auto bid = book.best_bid(); bid && *bid >= sell_limit) {
+        send(agent,
+             index,
+             OrderRequest{0, Side::Sell, OrderType::Limit, agent.size, sell_limit, TimeInForce::ImmediateOrCancel});
     }
 }
 

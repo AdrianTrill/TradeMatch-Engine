@@ -374,6 +374,7 @@ std::unique_ptr<Simulation> make_simulation(std::uint64_t seed,
                                             std::size_t noise_traders,
                                             std::size_t momentum_traders,
                                             std::size_t execution_traders,
+                                            std::size_t arbitrageurs,
                                             double volatility,
                                             double news_probability,
                                             tme::RandomStreams random_streams,
@@ -401,6 +402,7 @@ std::unique_ptr<Simulation> make_simulation(std::uint64_t seed,
     config.noise_traders = noise_traders;
     config.momentum_traders = momentum_traders;
     config.execution_traders = execution_traders;
+    config.arbitrageurs = arbitrageurs;
     config.volatility = volatility;
     config.news_probability = news_probability;
     config.random_streams = random_streams;
@@ -473,6 +475,7 @@ std::unique_ptr<Duels> make_duels(std::size_t games,
                                   std::size_t noise_traders,
                                   std::size_t momentum_traders,
                                   std::size_t execution_traders,
+                                  std::size_t arbitrageurs,
                                   double volatility,
                                   double news_probability) {
     if (seconds < 1 || warmup_seconds < 1 || seconds > 86'400 || warmup_seconds > 86'400) {
@@ -488,6 +491,7 @@ std::unique_ptr<Duels> make_duels(std::size_t games,
     config.market.noise_traders = noise_traders;
     config.market.momentum_traders = momentum_traders;
     config.market.execution_traders = execution_traders;
+    config.market.arbitrageurs = arbitrageurs;
     config.market.volatility = volatility;
     config.market.news_probability = news_probability;
     return std::make_unique<Duels>(games, config, threads);
@@ -540,6 +544,40 @@ py::array_t<tme::DuelMove> duel_moves(
                    });
     return moves;
 }
+
+// Runs the AI's network on every observation in an array.
+class Policy {
+public:
+    explicit Policy(const tme::DuelPolicy& policy) : policy_(policy) {}
+    explicit Policy(const py::array_t<std::int16_t, py::array::c_style>& weights)
+        : policy_(std::span(weights.data(), static_cast<std::size_t>(weights.size()))) {}
+
+    py::array_t<float> scores(const py::array& observations) const {
+        const auto seen = elements_of<tme::DuelObservation>(observations, kExpectedObservations);
+        std::vector<py::ssize_t> shape(seen.shape(), seen.shape() + seen.ndim());
+        shape.push_back(static_cast<py::ssize_t>(tme::kDuelChoices));
+        py::array_t<float> scores(shape);
+        float* next = scores.mutable_data();
+        for (const tme::DuelObservation& one : std::span(seen.data(), static_cast<std::size_t>(seen.size()))) {
+            next = std::ranges::copy(policy_.scores(one), next).out;
+        }
+        return scores;
+    }
+
+    py::array_t<std::int64_t> choices(const py::array& observations) const {
+        const auto seen = elements_of<tme::DuelObservation>(observations, kExpectedObservations);
+        py::array_t<std::int64_t> choices(std::vector<py::ssize_t>(seen.shape(), seen.shape() + seen.ndim()));
+        std::transform(
+            seen.data(),
+            seen.data() + seen.size(),
+            choices.mutable_data(),
+            [this](const tme::DuelObservation& one) { return static_cast<std::int64_t>(policy_.choose(one)); });
+        return choices;
+    }
+
+private:
+    tme::DuelPolicy policy_;
+};
 
 // A trade printed by an ITCH feed: time, symbol, price, shares, and the aggressor: 'B' or 'S', 'X' for a cross, or '?'
 // for a trade with a non-displayed order, whose aggressor the feed doesn't show.
@@ -1018,6 +1056,7 @@ PYBIND11_MODULE(_tradematch, module) {
              py::arg("noise_traders") = 16,
              py::arg("momentum_traders") = 3,
              py::arg("execution_traders") = 2,
+             py::arg("arbitrageurs") = 0,
              py::arg("volatility") = 0.35,
              py::arg("news_probability") = 4e-4,
              py::arg("random_streams") = tme::RandomStreams::Shared,
@@ -1231,6 +1270,7 @@ PYBIND11_MODULE(_tradematch, module) {
              py::arg("noise_traders") = 16,
              py::arg("momentum_traders") = 3,
              py::arg("execution_traders") = 2,
+             py::arg("arbitrageurs") = 0,
              py::arg("volatility") = 0.35,
              py::arg("news_probability") = 4e-4)
         .def("reset",
@@ -1261,6 +1301,26 @@ PYBIND11_MODULE(_tradematch, module) {
         .def_property_readonly("games", [](Duels& duels) { return duels.batch().games(); })
         .def_property_readonly("threads", [](Duels& duels) { return duels.batch().threads(); });
 
+    py::class_<Policy>(
+        module,
+        "DuelPolicy",
+        "The AI's network, run by the engine as the game runs it. Its weights are 16-bit integers, in steps "
+        "of 1/4096; rl/export.py writes them down.")
+        .def(py::init<const py::array_t<std::int16_t, py::array::c_style>&>(), py::arg("weights"))
+        .def("scores", &Policy::scores, py::arg("observations"), "How much it likes each choice.")
+        .def("choices", &Policy::choices, py::arg("observations"), "The choice it likes best, for duel_moves().");
+    py::enum_<tme::DuelLevel>(module,
+                              "DuelLevel",
+                              "How well the AI plays: its network at three points of its training.")
+        .value("EASY", tme::DuelLevel::Easy)
+        .value("MEDIUM", tme::DuelLevel::Medium)
+        .value("HARD", tme::DuelLevel::Hard);
+    module.def(
+        "duel_ai",
+        [](tme::DuelLevel level) { return Policy(tme::duel_ai(level)); },
+        py::arg("level"),
+        "The AI itself.");
+    module.attr("DUEL_WEIGHTS") = tme::DuelPolicy::kWeights;
     module.attr("DUEL_INPUTS") = tme::kDuelInputs;
     module.attr("DUEL_SIZES") = py::tuple(py::cast(tme::kDuelSizes));
     module.attr("DUEL_QUOTES") = py::tuple(py::cast(tme::kDuelQuotes));
