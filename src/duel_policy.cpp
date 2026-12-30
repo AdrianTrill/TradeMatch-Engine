@@ -124,12 +124,13 @@ DuelMove duel_move(std::size_t choice, const DuelObservation& seen) {
     option -= kDuelSizes.size();
     const std::size_t bid = option / (1 + kDuelQuotes.size());
     const std::size_t ask = option % (1 + kDuelQuotes.size());
+    // With nobody left on a side of the book, there is no best price to quote near, and no quote there either.
     DuelMove quote{DuelMove::Kind::Quote};
-    if (bid > 0) {
+    if (bid > 0 && best_bid > 0) {
         quote.bid_price = best_bid - kDuelQuotes.at(bid - 1);
         quote.bid_quantity = kQuoteSize;
     }
-    if (ask > 0) {
+    if (ask > 0 && best_ask > 0) {
         quote.ask_price = best_ask + kDuelQuotes.at(ask - 1);
         quote.ask_quantity = kQuoteSize;
     }

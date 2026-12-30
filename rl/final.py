@@ -29,6 +29,14 @@ MARKETS = {
     "old orders picked off at once": {"arbitrageurs": 1},
 }
 
+NAMES = {
+    "Nothing": "Nothing",
+    "SimpleMaker": "Simple market maker",
+    "AvellanedaStoikov": "Avellaneda-Stoikov formula",
+    "OneLineRule": "One-line rule",
+    "LinearForecast": "Linear forecast",
+}
+
 
 def summary(profits: np.ndarray) -> dict[str, float]:
     mean, margin = evaluate.mean_and_margin(profits)
@@ -67,20 +75,23 @@ def run(seeds: range) -> tuple[dict, dict[str, np.ndarray]]:
 
 def show(result: dict) -> None:
     """Prints the result as the tables of the README."""
-    first = result["markets"]["the market it trained in"]
+    first, wins = result["markets"]["the market it trained in"], result["wins"]["Hard"]
     print(f"\n{result['games']:,} markets, in dollars a game, with 95% confidence intervals\n")
-    levels = list(result["wins"])
-    print("| | Alone in the market |" + "".join(f" {level} makes more by | {level} wins |" for level in levels))
-    print("| --- | ---: |" + " ---: | ---: |" * len(levels))
+    print("| | Alone in the market | Hard makes more by | Hard wins |\n| --- | ---: | ---: | ---: |")
     for player, made in first["made"].items():
-        row = f"| {player} | {cell(made)} |"
-        for level in levels:
-            lead = first["ahead"][level].get(player)
-            row += f" {cell(lead)} | {result['wins'][level][player]:.0%} |" if lead else " | |"
-        print(row)
-    print("\n| Market | " + " | ".join(first["made"]) + " |\n| --- |" + " ---: |" * len(first["made"]))
+        lead = first["ahead"]["Hard"].get(player)
+        compared = f" {cell(lead)} | {wins[player]:.0%} |" if lead else " | |"
+        print(f"| {NAMES.get(player, player)} | {cell(made)} |{compared}")
+
+    players = [player for player in first["made"] if player != "Nothing"]
+    titles = ["Market", *(NAMES.get(player, player) for player in players), "Hard's lead over the best rival"]
+    print("\n| " + " | ".join(titles) + " |")
+    print("| --- |" + " ---: |" * (len(players) + 1))
     for name, market in result["markets"].items():
-        print(f"| {name} | " + " | ".join(cell(made) for made in market["made"].values()) + " |")
+        leads = market["ahead"]["Hard"]
+        rival = min(leads, key=lambda rival: leads[rival]["mean"])
+        made = (cell(market["made"][player]) for player in players)
+        print("| " + " | ".join([name, *made, f"{cell(leads[rival])} ({NAMES[rival]})"]) + " |")
 
 
 def main() -> None:

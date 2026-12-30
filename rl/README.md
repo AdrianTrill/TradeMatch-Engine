@@ -81,5 +81,44 @@ Strategies are compared in pairs, on the same markets. What a market does to bot
 
 ## The final test
 
-It hasn't been run yet. The AI, its levels, and the others' settings are committed first, so that nothing can be changed after seeing how it went.
+10,000 markets that nothing had been chosen by, played once. The AI, its levels, and the others' settings were committed first ([567eefe](https://github.com/AdrianTrill/TradeMatch-Engine/commit/567eefe)), so that nothing could be changed after seeing how it went. Everything is in dollars a game, with 95% confidence intervals. "Hard makes more by" compares two strategies on the same markets, each alone in them. "Hard wins" is how often it ends ahead when they play each other in one market, from both seats:
 
+| | Alone in the market | Hard makes more by | Hard wins |
+| --- | ---: | ---: | ---: |
+| **Hard** | **2,142 ± 13** | | |
+| Medium | 936 ± 13 | | |
+| Easy | 484 ± 14 | | |
+| Nothing | 0 | 2,142 ± 13 | 100% |
+| Simple market maker | 0 ± 0 | 2,142 ± 13 | 100% |
+| Avellaneda-Stoikov formula | 0 ± 0 | 2,142 ± 13 | 100% |
+| One-line rule | 1,437 ± 13 | 704 ± 9 | 96% |
+| Linear forecast | 1,738 ± 14 | **404 ± 8** | 84% |
+
+**The formula ends up doing nothing, and that is its best.** Resting orders once a second loses money in this market, at every distance tried: $990 a game at the best prices, $177 ten ticks behind them, and $19 at thirty. A quote is stale for up to a second, and it fills mostly when the price is about to run through it: a share that a maker quoting a tick from the middle gets is worth 3.5 cents less five seconds later. So the best settings of the formula and of the simple maker quote 57 ticks away or more, where next to nothing reaches them.
+
+**What the AI does differently.** It takes when the book leans, as the forecast does, but more than half of the 67,000 shares its position changes by in a game come from seconds in which it only rests orders, which it places where and when they pay. It also holds 507 shares on average, against the forecast's 969, so it makes more with about half as much at stake.
+
+### Markets it had never seen
+
+Nothing was adjusted for these, for anyone:
+
+| Market | Hard | Linear forecast | One-line rule | Avellaneda-Stoikov | Hard's lead over the best of them |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| The one it trained in | 2,142 ± 13 | 1,738 ± 14 | 1,437 ± 13 | 0 ± 0 | 404 ± 8 |
+| Twice the volatility | 2,579 ± 16 | 2,306 ± 19 | 2,008 ± 17 | 0 ± 0 | 273 ± 14 |
+| Three times the news | 3,951 ± 20 | 3,573 ± 22 | 2,914 ± 20 | 0 ± 0 | 379 ± 13 |
+| One market maker instead of four | 1,464 ± 62 | 1,343 ± 15 | -569 ± 12 | 30 ± 2 | 121 ± 62, which is luck: see below |
+| Old orders picked off at once | -61 ± 10 | -35 ± 19 | -290 ± 14 | 5 ± 1 | -66 ± 10 |
+
+**It learned this market, not trading in general.** Its lead holds with more volatility and more news, which change how far the price moves but not how it gets there.
+
+With one market maker it has no real lead. In 26 of those 10,000 games it made $11,000 to $102,000, because the last buyer had left the book and its bid, meant to be a few ticks behind the best one, became a bid of one cent, which a market order then filled. Without those games it makes 1,328 ± 12, which is 15 ± 15 less than the forecast. That was a bug, found by this test and fixed since. It can't have touched the first table, whose best game is worth $4,874, and in 2,160,000 looks at the book of the market it trained in, neither side was ever empty. The table above still shows what was measured.
+
+And where somebody picks off old orders at once, as in real markets, it loses money. The book then no longer gives away where the price is heading, which is what it, the forecast, and the one-line rule all live on. Nobody makes more than a few dollars there.
+
+## Limits
+
+- **The edge is this simulator's**, as the last row shows. The duel keeps the market without anyone picking off old orders because a game in the other one would be luck.
+- **There are no fees.** At 0.3 cents a share, for example, the AI's trading would cost it about $200 a game, and the forecast's about $54.
+- **The strongest rival is simple.** A better forecast, such as a small network trained on the same numbers, might close part of the gap.
+- **People haven't played it yet.** The stand-ins that the levels were picked with are guesses.

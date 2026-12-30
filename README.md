@@ -397,6 +397,7 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   ├── compare.py
 │   ├── evaluate.py
 │   ├── export.py
+│   ├── final.json
 │   ├── final.py
 │   ├── ppo.py
 │   ├── pyproject.toml
@@ -625,6 +626,8 @@ A `Duel` ([include/tradematch/duel.hpp](include/tradematch/duel.hpp)) is a game 
 A game depends only on its seed and on what the two sides send, so replaying their orders replays it exactly, on every platform. `DuelBatch` ([include/tradematch/duel_batch.hpp](include/tradematch/duel_batch.hpp)) plays many games side by side on a pool of threads, one second at a time, which is how a program can learn to play from [Python](#python-and-market-microstructure) at [about 150 games a second](#simulating-duels).
 
 [rl/](rl/README.md) trains an AI to play them with reinforcement learning, and compares it with the Avellaneda-Stoikov formula and simpler strategies on the same markets. What it reads and the moves it can choose are defined once, in C++ ([include/tradematch/duel_policy.hpp](include/tradematch/duel_policy.hpp)), so its training and the game can't disagree about them. Its network runs in the engine too, on arithmetic that every platform rounds alike: the same position gets the same move natively, in the browser, and wherever a score is checked. It comes in three levels, `duel_ai(DuelLevel::Easy)`, `Medium`, and `Hard`, which are one training run's network early on, a little later, and at the end.
+
+On 10,000 markets that nothing was chosen by, Hard makes $2,142 ± 13 a game. That is $404 ± 8 more than the strongest of the others, a linear forecast of the price, while the Avellaneda-Stoikov formula does best by not trading at all. The edge belongs to this market, whose order book gives price moves away for some seconds: where somebody picks off old orders at once, the AI loses $61 ± 10 a game ([all the results](rl/README.md#the-final-test)).
 
 ## Journal, Snapshots, and Replay
 

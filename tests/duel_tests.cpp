@@ -721,6 +721,9 @@ void test_the_ai_choices_are_moves() {
     const DuelMove one = quote(2, 0);
     expect(one.bid_price == 9'999 && one.bid_quantity == 1'000 && one.ask_quantity == 0,
            "Or one of them alone, here at the best price.");
+    seen.bid_prices.front() = 0;
+    expect(quote(4, 4).bid_quantity == 0 && quote(4, 4).ask_quantity == 1'000,
+           "With no bids left there is no best one to quote behind, and a bid for next to nothing isn't one to make.");
     expect(tradematch::kDuelChoices == 34 && quote(4, 4).ask_price == 10'006 &&
                throws<std::out_of_range>([&seen] { tradematch::duel_move(tradematch::kDuelChoices, seen); }),
            "There should be no more choices.");
