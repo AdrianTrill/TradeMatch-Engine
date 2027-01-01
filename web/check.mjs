@@ -34,8 +34,14 @@ const market = new tradematch.LiveMarket(42);
 market.step(12_000);  // two simulated minutes: two opening auctions, continuous trading, and a close
 const view = JSON.parse(market.snapshot(0, 10, -1));
 const config = JSON.parse(market.config());
+const other = new tradematch.LiveMarket(7);  // to time, now that Node has made the engine as fast as it gets
+const started = performance.now();
+other.step(30_000);
+const rate = JSON.parse(other.snapshot(0, 1, Infinity)).requests / (performance.now() - started) / 1000;
+other.delete();
 if (view.trade_count > 0 && view.auctions > 0 && view.candles.length > 0) {
-  console.log(`[PASS] live market: ${view.requests} requests, ${view.trade_count} trades, ${view.auctions} auctions`);
+  console.log(`[PASS] live market: ${view.requests} requests, ${view.trade_count} trades, ${view.auctions} auctions, and ` +
+    `${rate.toFixed(1)} million requests a second`);
 } else {
   failures += 1;
   console.log(`[FAIL] live market: ${JSON.stringify(view).slice(0, 200)}`);
@@ -248,6 +254,22 @@ market.delete();
   } else {
     failures += 1;
     console.log(`[FAIL] duel: ${problems.slice(0, 4).join('; ')}`);
+  }
+}
+
+// The hint a beginner gets: how far the price has moved in five seconds, over seconds in which nothing traded too.
+{
+  const { CandleHistory } = await import(pathToFileURL(resolve(siteDir, 'js/history.js')).href);
+  const history = new CandleHistory();
+  const nothingYet = history.change(5, 10e9);
+  history.merge([[2, 100], [3, 104], [6, 107], [8, 101], [9, 98]].map(([second, close]) =>
+    [second * 1e9, close, close, close, close, 100]));
+  const moves = [[5, 10e9], [1, 10e9], [3, 10e9], [20, 10e9]].map(([seconds, now]) => history.change(seconds, now));
+  if (nothingYet === 0 && moves.join() === '-6,-3,-9,0') {
+    console.log('[PASS] hint: the price change counts from the last trade before the time it looks back to');
+  } else {
+    failures += 1;
+    console.log(`[FAIL] hint: ${nothingYet}, then ${moves}`);
   }
 }
 

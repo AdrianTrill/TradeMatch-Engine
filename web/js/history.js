@@ -35,6 +35,12 @@ export class CandleHistory {
     }
   }
 
+  // How far the price has moved over the last `seconds` before the time `now`.
+  change(seconds, now) {
+    const before = this.candles[lowerBound(this.candles, now - seconds * 1e9) - 1];
+    return before ? this.candles.at(-1)[4] - before[4] : 0;
+  }
+
   // Candles of `seconds` each, aligned to multiples of their length. Only buckets from the earliest change on are
   // rebuilt.
   bars(seconds) {

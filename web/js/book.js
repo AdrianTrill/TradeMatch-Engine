@@ -176,7 +176,8 @@ export class BookView {
     if (before !== undefined && before !== level[1] && now - cell.flashed > FLASH_GAP && !calm()) {
       cell.flashed = now;
       cell.flash.className = `flash ${level[1] > before ? 'grew' : 'shrank'}`;
-      cell.flash.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
+      // Faint enough that the text over it stays readable.
+      cell.flash.animate([{ opacity: 0.3 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
     }
   }
 

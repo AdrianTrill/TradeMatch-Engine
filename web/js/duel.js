@@ -20,12 +20,13 @@ const AUCTION_SPEED = 2;  // the closing auction's four seconds, in two
 const CASH = 10_000_000;  // cents each side starts with
 const LIMIT = 1_000;  // shares either side may be long or short
 const STRETCH = 10;  // seconds that a square of a shared result stands for
+const HINT = { span: 5, least: 2 };  // seconds the hint looks back over, and the ticks that are worth mentioning
 
 // What each level makes in an average game, in dollars: the final test in rl/README.md, to the nearest ten.
 const LEVELS = {
-  easy: { name: 'Easy', average: 480 },
-  medium: { name: 'Medium', average: 940 },
-  hard: { name: 'Hard', average: 2_140 },
+  easy: { name: 'Easy', average: -260 },
+  medium: { name: 'Medium', average: 480 },
+  hard: { name: 'Hard', average: 1_500 },
 };
 
 const OPENING = 4 * SECOND;
@@ -47,9 +48,9 @@ const CONFIG = {
   closed: 0,
   dayLength: 3_600 * SECOND,
   bands: [
-    [0, OPENING, true, 'OPENING AUCTION', 'OPEN'],
-    [OPENING, START, false, 'BEFORE THE START', ''],
-    [BELL, BELL + 4 * SECOND, true, 'CLOSING AUCTION', 'CLOSE'],
+    [0, OPENING, true, 'Opening auction', 'Open'],
+    [OPENING, START, false, 'Before the start', ''],
+    [BELL, BELL + 4 * SECOND, true, 'Closing auction', 'Close'],
   ],
   label: (time) => timeLeft(time),
   origin: BELL,
@@ -205,6 +206,7 @@ export class Duel {
     this.position = new Position();
     this.scores = JSON.parse(this.game.scores());
     this.result = null;
+    this.hinted = null;  // the second of the last hint
     this.announced = LENGTH;  // the seconds left at the last announcement
     this.look();
     this.chart.setTimeframe(1);
@@ -213,7 +215,7 @@ export class Duel {
     this.setStage('countdown');
     this.address();
     text($('#ai-name'), `${LEVELS[this.level].name} AI`);
-    this.setShares(300);
+    this.setShares(500);
     this.setKind('market');
     this.began = performance.now();
     this.taken = 0;  // steps
@@ -331,14 +333,16 @@ export class Duel {
     }
   }
 
-  // Puts what the visitor made next to what the levels make on average.
+  // Puts what the visitor made next to what the better levels make on average.
   remark(made) {
     if (this.fills.length === 0) {
-      return 'You didn’t trade. The AI only has to make a dollar to beat that, and it usually does.';
+      return this.level === 'easy' ? 'You didn’t trade. Easy loses money in most of its games, so that can be enough.'
+        : 'You didn’t trade. The AI only has to make a dollar to beat that, and it usually does.';
     }
-    const beaten = Object.values(LEVELS).filter(({ average }) => made > average * 100).at(-1);
+    const { medium, hard } = LEVELS;
+    const beaten = [hard, medium].find(({ average }) => made > average * 100);
     return beaten ? `You made more than ${beaten.name} does in an average game, which is $${grouped(beaten.average)}.`
-      : `For comparison, Easy makes $${grouped(LEVELS.easy.average)} in an average game.`;
+      : `For comparison, Medium makes $${grouped(medium.average)} in an average game.`;
   }
 
   // Who was ahead at the end of every ten seconds, which a result shows as a row of squares.
@@ -427,7 +431,7 @@ export class Duel {
     const shares = parseShares($('#duel-quantity').value);
     const limit = this.kind === 'limit' ? parseTicks($('#duel-price').value) : 0;
     const problems = {
-      ...(shares ? {} : { quantity: 'Enter a whole number of shares, such as 300' }),
+      ...(shares ? {} : { quantity: 'Enter a whole number of shares, such as 500' }),
       ...(limit === null ? { price: 'Enter a price, such as 100.25' } : {}),
     };
     this.showProblems(problems);
@@ -576,6 +580,7 @@ export class Duel {
         : wanted > room ? `Room for ${grouped(room)}` : now.shares > 0 ? `now at ${(now.cost / now.shares / 100).toFixed(2)}`
         : ready && limit !== null ? `waits at ${price(limit)}` : '–');
     }
+    this.renderHint();
     text($('#duel-position'), shares === 0 ? 'No shares'
       : `${shares > 0 ? '' : '−'}${grouped(Math.abs(shares))} at ${(average / 100).toFixed(2)}${shares < 0 ? ', sold short' : ''}`);
     const worth = $('#duel-worth');
@@ -589,6 +594,23 @@ export class Duel {
     if (close.disabled !== (shares === 0 || this.stage !== 'playing')) {
       close.disabled = !close.disabled;
     }
+  }
+
+  // On Easy, once a second, what somebody who reacts as slowly as a person does best to go by: a price that has been
+  // moving tends to keep moving.
+  renderHint() {
+    const hint = $('#duel-hint');
+    hint.hidden = this.level !== 'easy';
+    const second = Math.floor(this.view.time / SECOND);
+    if (hint.hidden || second === this.hinted) {
+      return;
+    }
+    this.hinted = second;
+    const change = this.history.change(HINT.span, this.view.time);
+    const way = change >= HINT.least ? 'up' : change <= -HINT.least ? 'down' : '';
+    hint.innerHTML = way === '' ? `The price has hardly moved for ${HINT.span} seconds.`
+      : `<b class="${way}">${way === 'up' ? '↑ Up' : '↓ Down'} ${price(Math.abs(change))}</b> in ${HINT.span} seconds. `
+        + 'It keeps going about 6 times in 10.';  // rl/people.py
   }
 
   renderOrders({ orders }) {

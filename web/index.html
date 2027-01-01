@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>TradeMatch Engine · live in your browser</title>
-  <meta name="description" content="A C++20 order matching engine compiled to WebAssembly: watch a simulated market trade through auctions and continuous trading, trade against its agents, or send it orders from its command line.">
+  <title>TradeMatch: a simulated stock market</title>
+  <meta name="description" content="Trade in a simulated stock market, or play three minutes against an AI that learned to trade in it.">
   <meta name="theme-color" content="#06080d">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="TradeMatch Engine">
-  <meta property="og:title" content="TradeMatch Engine · a matching engine, live in your browser">
-  <meta property="og:description" content="A price-time-priority order matching engine in C++20, compiled to WebAssembly. Watch trading agents move through call auctions and continuous trading, then trade against them, or drive the engine from its command line.">
+  <meta property="og:site_name" content="TradeMatch">
+  <meta property="og:title" content="TradeMatch: can you out-trade the AI?">
+  <meta property="og:description" content="Three minutes, one simulated stock, $100,000 each. Play against an AI that learned to trade in it, or trade in the market on your own.">
   <meta property="og:url" content="https://adriantrill.github.io/TradeMatch-Engine/">
   <meta property="og:image" content="https://adriantrill.github.io/TradeMatch-Engine/social.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The TradeMatch playground: a live order book, candles around the simulator's fair value, depth, the tape, and a visitor's order and position on the chart">
+  <meta property="og:image:alt" content="A duel on TradeMatch: the price chart with the player's trades on it, the order book, and both scores over the three minutes">
   <meta name="twitter:card" content="summary_large_image">
   <script>
     try {
@@ -39,9 +39,6 @@
     <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="15" cy="15" r="1.5" fill="currentColor"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 7.5-4.5 4.5 4.5 4.5M15.5 7.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M7 4v3M7 15v5M17 4v5M17 17v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="5" y="7" width="4" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="15" y="9" width="4" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
-    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7.5 10 2.5 2.5-2.5 2.5M12.5 15H16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-forward" viewBox="0 0 24 24"><path d="m6 7 5 5-5 5M13 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -53,10 +50,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 8.5V7a2.5 2.5 0 0 0-2.5-2.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-clear" viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a2 2 0 0 0 2 1.9h4.4a2 2 0 0 0 2-1.9L17 7M10.5 10.5v6M13.5 10.5v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-robot" viewBox="0 0 24 24"><path d="M12 7V4.5M2.8 11.8v3M21.2 11.8v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="3.6" r="1.3" fill="currentColor"/><rect x="4.8" y="7" width="14.4" height="12" rx="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9.4" cy="12.4" r="1.4" fill="currentColor"/><circle cx="14.6" cy="12.4" r="1.4" fill="currentColor"/><path d="M9.6 15.9h4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 19.6a7.3 7.3 0 0 1 14.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V4M8 7.6 12 3.6l4 4M7.5 11H6.8A1.8 1.8 0 0 0 5 12.8v5.4A1.8 1.8 0 0 0 6.8 20h10.4a1.8 1.8 0 0 0 1.8-1.8v-5.4a1.8 1.8 0 0 0-1.8-1.8h-.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   </svg>
 
   <a class="skip-link" href="#market">Skip to content</a>
@@ -64,17 +58,14 @@
     <header class="topbar">
       <a class="brand" href="./" aria-label="TradeMatch Engine" translate="no">
         <img class="logo" src="favicon.svg" alt="" width="28" height="28">
-        <span class="wordmark">TradeMatch <span>Engine</span></span>
+        <span class="wordmark">TradeMatch</span>
       </a>
       <nav class="views" aria-label="Views">
-        <a class="view-tab active" href="./" data-view="market" aria-current="page" title="The live market (M)"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>Market</a>
-        <a class="view-tab" href="?view=duel" data-view="duel" title="Three minutes against the AI (D)"><svg class="icon" aria-hidden="true"><use href="#i-robot"/></svg>Duel</a>
-        <a class="view-tab" href="?view=terminal" data-view="terminal" title="The engine’s command line (C)"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>Command line</a>
+        <a class="view-tab active" href="./" data-view="market" aria-current="page" title="The live market (M)">Market</a>
+        <a class="view-tab" href="?view=duel" data-view="duel" title="Three minutes against the AI (D)">Duel</a>
+        <a class="view-tab" href="?view=terminal" data-view="terminal" title="The engine’s command line (C)">Command line</a>
       </nav>
       <div class="topbar-end">
-        <span class="live-badge" title="The engine runs in this page, compiled from C++20 to WebAssembly. Nothing talks to a server.">
-          <span class="pulse"></span>Live in your browser<span class="faint">C++20 → WebAssembly</span>
-        </span>
         <button class="icon-button" id="theme" type="button" title="Light theme" aria-label="Switch to the light theme"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg></button>
         <a class="button ghost" href="https://github.com/AdrianTrill/TradeMatch-Engine" target="_blank" rel="noopener" aria-label="Source code on GitHub">
           <svg class="icon" aria-hidden="true"><use href="#i-code"/></svg><span class="label">Source</span>
@@ -84,8 +75,8 @@
 
     <div id="loading" class="loading" role="status">
       <img class="logo" src="favicon.svg" alt="" width="56" height="56">
-      <p>Starting the matching engine…</p>
-      <noscript><p>The engine is a program that runs in this page: turn on JavaScript to start it.</p></noscript>
+      <p>Opening the market…</p>
+      <noscript><p>The market runs in this page: turn on JavaScript to open it.</p></noscript>
     </div>
 
     <main id="market" class="view market" tabindex="-1" hidden>
@@ -180,7 +171,7 @@
         <section class="panel depth-panel">
           <header class="panel-head">
             <h2>Depth</h2>
-            <span class="panel-note" id="depth-note">Cumulative size by price</span>
+            <span class="panel-note" id="depth-note"></span>
           </header>
           <div class="panel-body canvas-wrap"><canvas id="depth" role="img" aria-label="Depth chart: cumulative size by price"></canvas></div>
         </section>
@@ -188,7 +179,6 @@
         <section class="panel ticket-panel" aria-label="Order ticket">
           <header class="panel-head">
             <h2>Trade</h2>
-            <span class="panel-note head-end">Against the agents, in the same engine</span>
           </header>
           <form class="panel-body ticket" id="ticket" autocomplete="off" novalidate>
             <span class="ticket-symbol" id="ticket-symbol" hidden></span>
@@ -308,8 +298,8 @@
     <main id="duel" class="view duel" tabindex="-1" hidden>
       <section class="duel-start" id="duel-start" aria-labelledby="duel-title">
         <header class="duel-intro">
-          <h1 id="duel-title">Beat the AI at trading</h1>
-          <p>You and a neural network trade the same simulated stock for three minutes, starting with the same money. Whoever ends with more wins.</p>
+          <h1 id="duel-title">Duel the AI</h1>
+          <p>Three minutes, one stock, $100,000 each. Whoever has more money at the end wins.</p>
         </header>
         <form class="panel duel-setup" id="duel-setup">
           <fieldset class="duel-levels">
@@ -318,19 +308,19 @@
               <input type="radio" name="level" value="easy" checked>
               <span class="level-name">Easy</span>
               <span class="level-note">Has only just started to learn</span>
-              <span class="level-figure"><b>$480</b> a game on average</span>
+              <span class="level-figure">Loses about <b>$260</b> a game</span>
             </label>
             <label class="level-card">
               <input type="radio" name="level" value="medium">
               <span class="level-name">Medium</span>
               <span class="level-note">The same AI, a little later</span>
-              <span class="level-figure"><b>$940</b> a game on average</span>
+              <span class="level-figure">Makes about <b>$480</b> a game</span>
             </label>
             <label class="level-card">
               <input type="radio" name="level" value="hard">
               <span class="level-name">Hard</span>
               <span class="level-note">After a million practice games</span>
-              <span class="level-figure"><b>$2,140</b> a game on average</span>
+              <span class="level-figure">Makes about <b>$1,500</b> a game</span>
             </label>
           </fieldset>
           <div class="duel-go">
@@ -338,12 +328,16 @@
             <p class="duel-market"><span id="duel-market"></span> <button type="button" class="link" id="duel-draw">Draw a new market</button></p>
           </div>
         </form>
-        <ul class="duel-rules" aria-label="How it works">
-          <li><h2>The same start</h2><p>You both begin with $100,000 and can hold up to 1,000 shares. You can also sell first, up to 1,000 short, which pays when the price falls.</p></li>
-          <li><h2>The same view</h2><p>The AI reads the order book and prices that you see. It moves at most once a second, though it reacts faster than you can.</p></li>
-          <li><h2>The same closing price</h2><p>When time is up, open orders are cancelled and an auction sets the price that values what you both hold.</p></li>
-        </ul>
-        <p class="duel-tip"><b>Tip</b> Compare the sizes at the two best prices in the order book. When buyers want far more than sellers offer, the price tends to rise next.</p>
+        <section class="duel-how" aria-labelledby="duel-how-title">
+          <h2 id="duel-how-title">How to play</h2>
+          <ul>
+            <li>If you think the price will rise, buy now and sell later for more.</li>
+            <li>If you think it will fall, sell first and buy back later for less. You don’t need to own shares to sell them.</li>
+            <li>Not sure? Go the way the price has gone for the last few seconds. It keeps going about 6 times in 10, and on Easy a hint points it out.</li>
+            <li>You can own up to 1,000 shares, or owe up to 1,000. What you have at the end counts at the closing price.</li>
+          </ul>
+          <p>The AI sees what you see and has the same money and limits. It acts at most once a second, and its moves take half a second to arrive, about as long as your hand does.</p>
+        </section>
         <p class="duel-notice">The market is simulated: there is no real stock and no real money. Nothing here is financial advice.</p>
       </section>
 
@@ -351,7 +345,6 @@
         <h1 class="visually-hidden">Your duel</h1>
         <section class="panel scoreboard" aria-label="Score">
           <div class="score you">
-            <svg class="icon" aria-hidden="true"><use href="#i-person"/></svg>
             <span class="score-who"><b>You</b><span class="score-value" id="you-value">$100,000.00</span></span>
             <span class="score-gain" id="you-gain">$0.00</span>
           </div>
@@ -361,7 +354,6 @@
             <span class="duel-lead" id="duel-lead">Even</span>
           </div>
           <div class="score ai">
-            <svg class="icon" aria-hidden="true"><use href="#i-robot"/></svg>
             <span class="score-who"><b id="ai-name">The AI</b><span class="score-value" id="ai-value">$100,000.00</span></span>
             <span class="score-gain" id="ai-gain">$0.00</span>
           </div>
@@ -433,7 +425,7 @@
                 <label class="field-label" for="duel-quantity">Shares</label>
                 <div class="stepper">
                   <button type="button" data-field="quantity" data-step="-1" tabindex="-1" aria-label="100 shares fewer"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
-                  <input id="duel-quantity" name="quantity" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="duel-quantity-error" value="300">
+                  <input id="duel-quantity" name="quantity" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="duel-quantity-error" value="500">
                   <button type="button" data-field="quantity" data-step="1" tabindex="-1" aria-label="100 shares more"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
                 </div>
                 <p class="field-error" id="duel-quantity-error" hidden></p>
@@ -453,6 +445,7 @@
                 </div>
                 <p class="field-error" id="duel-price-error" hidden></p>
               </div>
+              <p class="duel-hint" id="duel-hint" hidden></p>
               <div class="trade-buttons">
                 <button type="button" class="trade-button buy" data-side="BUY" title="Buy (B)"><b>Buy</b><span id="duel-buy-note"></span></button>
                 <button type="button" class="trade-button sell" data-side="SELL" title="Sell (S)"><b>Sell</b><span id="duel-sell-note"></span></button>
@@ -502,17 +495,12 @@
       <aside class="panel examples-panel" aria-label="Examples">
         <header class="panel-head">
           <h2>Examples</h2>
-          <span class="panel-note">Replayed as if typed</span>
         </header>
         <div id="examples"></div>
-        <p class="examples-note">Each one is a golden scenario from
-          <a href="https://github.com/AdrianTrill/TradeMatch-Engine/tree/main/tests/scenarios" target="_blank" rel="noopener">tests/scenarios</a>:
-          CI replays it and checks the output byte for byte.</p>
       </aside>
       <section class="console" aria-label="Command line">
         <header class="console-head">
-          <span class="console-lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="console-title"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg><span translate="no">tradematch_cli</span><span class="faint">WebAssembly · one session</span></span>
+          <span class="console-title" translate="no">tradematch_cli</span>
           <span class="console-actions">
             <button class="button ghost small" id="console-copy" type="button" title="Copy the session"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
             <button class="button ghost small" id="console-clear" type="button" title="Clear the screen (Ctrl+L)"><svg class="icon" aria-hidden="true"><use href="#i-clear"/></svg>Clear</button>
@@ -529,17 +517,8 @@
     </main>
 
     <footer class="statusbar">
-      <span class="status-item"><span class="dot" id="engine-dot"></span><span id="engine-state">Engine starting</span></span>
-      <span class="status-item of-market">seed <b id="seed">–</b></span>
-      <span class="status-item of-market"><b id="requests">0</b> requests</span>
-      <span class="status-item of-market"><b id="trades">0</b> trades</span>
-      <span class="status-item of-market"><b id="auctions">0</b> auction crosses</span>
-      <span class="status-item of-market"><b id="resting">0</b> resting orders</span>
-      <span class="status-item of-duel">Simulated market, not financial advice</span>
-      <span class="status-item end">
-        <svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>
-        <button id="rate" class="link" title="Measure again">measuring…</button>&nbsp;requests/s in this browser, agents included
-      </span>
+      <span class="status-item">Simulated market, not financial advice</span>
+      <span class="status-item of-market" title="The number this market was made from: the same one makes it again">Market <b id="seed">–</b></span>
       <button class="status-item shortcuts-link" id="open-shortcuts" type="button" title="Keyboard shortcuts (?)"><kbd>?</kbd>Shortcuts</button>
     </footer>
   </div>

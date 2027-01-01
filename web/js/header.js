@@ -4,6 +4,12 @@ import { arrowKeys, element, mark, text } from './dom.js';
 import { compact, clock, price } from './format.js';
 
 const PHASES = ['OPENING AUCTION', 'CONTINUOUS', 'CLOSING AUCTION', 'CLOSED'];
+const NAMES = {
+  'OPENING AUCTION': 'Opening auction',
+  CONTINUOUS: 'Open',
+  'CLOSING AUCTION': 'Closing auction',
+  CLOSED: 'Closed',
+};
 const NEXT = {
   'OPENING AUCTION': 'Uncross in',
   CONTINUOUS: 'Closing auction in',
@@ -150,12 +156,13 @@ export class Session {
     this.clock = root.querySelector('#clock');
     this.countdown = root.querySelector('#countdown');
     this.segments = [...root.querySelectorAll('.segment')];
+    this.paused = false;
   }
 
   update(view, config) {
-    text(this.phase, view.phase);
+    text(this.phase, this.paused ? 'Paused' : NAMES[view.phase]);
     const auction = view.phase.includes('AUCTION');
-    this.phase.className = `phase${auction ? ' auction' : ''}${view.phase === 'CLOSED' ? ' closed' : ''}`;
+    this.phase.className = `phase${this.paused || view.phase === 'CLOSED' ? ' still' : auction ? ' auction' : ''}`;
     text(this.clock, `Day ${view.day} · ${clock(view.time, config.dayLength / 1e9)}`);
     text(this.countdown, `${NEXT[view.phase]} ${(view.phase_left / 1e9).toFixed(1)}\u00a0s`);
     const current = PHASES.indexOf(view.phase);

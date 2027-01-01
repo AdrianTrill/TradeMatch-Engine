@@ -652,9 +652,9 @@ export class PriceChart {
     let labelEnd = -Infinity;  // where the last label drawn ends, so labels never overprint
     for (let day = Math.floor(from / dayLength) * dayLength; day < to; day += dayLength) {
       const bands = config.bands ?? [
-        [day, day + opening, true, 'OPENING AUCTION', 'OPEN'],
-        [day + opening + continuous, day + opening + continuous + closing, true, 'CLOSING AUCTION', 'CLOSE'],
-        [day + opening + continuous + closing, day + dayLength, false, 'CLOSED', ''],
+        [day, day + opening, true, 'Opening auction', 'Open'],
+        [day + opening + continuous, day + opening + continuous + closing, true, 'Closing auction', 'Close'],
+        [day + opening + continuous + closing, day + dayLength, false, 'Closed', ''],
       ];
       for (const [start, end, auction, long, short] of bands) {
         const left = Math.max(0, xOfTime(start));

@@ -373,7 +373,7 @@ export function startTerminal(tradematch) {
   for (const [name, title, description] of EXAMPLES) {
     const card = element('button', 'example', `
       <span class="example-head"><span class="example-title"></span>
-        <span class="example-state">${icon('play', 'play')}${icon('check', 'done')}<span class="bars"><i></i><i></i><i></i></span></span></span>
+        <span class="example-state">${icon('play', 'play')}${icon('check', 'done')}</span></span>
       <span class="example-text"></span>
       <span class="example-meta">&nbsp;</span>
       <span class="example-progress"></span>`);
@@ -392,7 +392,6 @@ export function startTerminal(tradematch) {
   }
 
   append([
-    comment("# The engine's own command interpreter, tradematch_cli, compiled to WebAssembly and running in this page."),
     comment('# Run an example, or type an order: add ACME, then buy 100 @ 100.00, sell 50 @ 99.50, and book.'),
     comment(''),
   ]);

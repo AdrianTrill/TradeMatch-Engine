@@ -39,9 +39,9 @@ const terminal = startTerminal(tradematch);
 // The page's address ------------------------------------------------------------------------------------------------
 
 const TITLES = {
-  market: 'TradeMatch Engine · live in your browser',
-  duel: 'Duel the AI · TradeMatch Engine',
-  terminal: 'Command line · TradeMatch Engine',
+  market: 'TradeMatch: a simulated stock market',
+  duel: 'Duel the AI · TradeMatch',
+  terminal: 'Command line · TradeMatch',
 };
 const viewTabs = [...document.querySelectorAll('.view-tab')];
 
@@ -257,36 +257,6 @@ $('#leave').addEventListener('click', (event) => {
   }
 });
 
-// Times the engine on a market of its own, a slice of work a frame, so that the page never freezes for it. Together
-// the slices are long enough for the browser's coarse clock, which a single one is not.
-async function measureSpeed() {
-  const button = $('#rate');
-  if (button.disabled) {
-    return;
-  }
-  button.disabled = true;
-  button.textContent = 'measuring…';
-  const bench = new tradematch.LiveMarket(7);
-  bench.step(1_000);
-  const requests = () => JSON.parse(bench.snapshot(0, 1, Infinity)).requests;
-  const before = requests();
-  let elapsed = 0;
-  for (let slice = 0; slice < 25; slice += 1) {
-    await new Promise(requestAnimationFrame);
-    const started = performance.now();
-    bench.step(800);
-    elapsed += performance.now() - started;
-  }
-  const rate = (requests() - before) / (elapsed / 1000);
-  bench.delete();
-  if (!Number.isFinite(rate)) {
-    button.textContent = '–';  // a clock that didn't move, as in a headless browser's virtual time
-  } else {
-    button.textContent = rate >= 1e6 ? `${(rate / 1e6).toFixed(1)}\u00a0million` : grouped(rate);
-  }
-  button.disabled = false;
-}
-
 function selectSymbol(index) {
   market.symbol = index;
   remember({ symbol: index === 0 ? null : market.symbols[index] });
@@ -307,9 +277,7 @@ function renderAuction(view) {
   const auction = view.phase.includes('AUCTION');
   status.hidden = !auction;
   $('#chart-hint').hidden = auction;
-  $('#depth-note').textContent = auction && view.auction
-    ? 'The uncross is where they cross'
-    : 'Cumulative size by price';
+  text($('#depth-note'), auction && view.auction ? 'The uncross is where they cross' : '');
   if (!auction) {
     return;
   }
@@ -338,10 +306,6 @@ function render(view, candles) {
   session.update(view, market.config);
   renderAuction(view);
 
-  text($('#requests'), grouped(view.requests));
-  text($('#trades'), grouped(view.trade_count));
-  text($('#auctions'), grouped(view.auctions));
-  text($('#resting'), grouped(view.orders));
 
   book.update(view, overlay.orders);
   tape.update(view, daySeconds);
@@ -375,13 +339,11 @@ function redraw() {
 
 function setRunning(running) {
   market.running = running;
-  document.documentElement.classList.toggle('paused', !running);  // stills the lights that say the market is live
+  session.paused = !running;
   const play = $('#play');
   play.innerHTML = icon(running ? 'pause' : 'play');
   play.title = running ? 'Pause (space)' : 'Resume (space)';
   play.setAttribute('aria-label', running ? 'Pause' : 'Resume');
-  $('#engine-dot').className = `dot ${running ? 'running' : 'paused'}`;
-  text($('#engine-state'), running ? 'Engine running' : 'Engine paused');
 }
 
 const speedName = (speed) => `${speed === 0.5 ? '½' : speed}×`;
@@ -487,7 +449,6 @@ $('#share').addEventListener('click', async () => {
     toast(url.href);
   }
 });
-$('#rate').addEventListener('click', measureSpeed);
 startTheme(() => {
   if (!$('#market').hidden) {
     redraw();
@@ -543,4 +504,3 @@ startShortcuts({
 setSpeed(2);
 setRunning(true);
 requestAnimationFrame(frame);
-setTimeout(measureSpeed, 600);

@@ -4,9 +4,9 @@
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, Roboto,
     "Helvetica Neue", Arial, sans-serif;
   --font-mono: "SF Mono", SFMono-Regular, ui-monospace, "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --radius-lg: 14px;
-  --radius: 10px;
-  --radius-sm: 7px;
+  --radius-lg: 8px;
+  --radius: 6px;
+  --radius-sm: 4px;
   --gap: 10px;
   --row: 20px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -15,8 +15,6 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #06080d;
-  --glow-a: rgba(108, 114, 255, 0.13);
-  --glow-b: rgba(31, 207, 140, 0.05);
   --surface: #0c1017;
   --surface-raised: #131925;
   --surface-sunken: #080b11;
@@ -27,9 +25,9 @@
   --text-2: #b3bdcc;
   --muted: #8a97ab;
   --faint: #566278;
-  --accent: #8a90ff;
-  --accent-strong: #6c72ff;
-  --accent-soft: rgba(128, 136, 255, 0.14);
+  --accent: #6ea8fe;
+  --accent-strong: #2f6fed;
+  --accent-soft: rgba(94, 155, 255, 0.15);
   --buy: #1fcf8c;
   --buy-soft: rgba(31, 207, 140, 0.13);
   --buy-strong: rgba(31, 207, 140, 0.3);
@@ -42,14 +40,11 @@
   --auction-soft: rgba(246, 185, 59, 0.14);
   --auction-fill: #f6b93b;
   --fair: #c084fc;
-  --vwap: #38bdf8;
+  --vwap: #c3cedd;
   --ai: #fb923c;
   --grid: rgba(148, 163, 184, 0.11);
   --crosshair: rgba(226, 232, 240, 0.4);
-  --panel-sheen: rgba(255, 255, 255, 0.018);
-  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 14px 34px -20px rgba(0, 0, 0, 0.9);
   --shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 40px -14px rgba(0, 0, 0, 0.75);
-  --shadow-chip: 0 1px 2px rgba(0, 0, 0, 0.35);
   --on-buy: #03130c;
   --on-sell: #fff;
   --on-accent: #fff;
@@ -59,8 +54,6 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #eef1f6;
-  --glow-a: rgba(91, 91, 240, 0.09);
-  --glow-b: rgba(6, 133, 90, 0.05);
   --surface: #fff;
   --surface-raised: #f5f7fa;
   --surface-sunken: #fafbfd;
@@ -71,9 +64,9 @@
   --text-2: #334155;
   --muted: #556479;
   --faint: #8390a3;
-  --accent: #5653e8;
-  --accent-strong: #4844dc;
-  --accent-soft: rgba(86, 83, 232, 0.1);
+  --accent: #1d5fd6;
+  --accent-strong: #1d5fd6;
+  --accent-soft: rgba(29, 95, 214, 0.1);
   --buy: #047850;
   --buy-soft: rgba(4, 120, 80, 0.1);
   --buy-strong: rgba(4, 120, 80, 0.22);
@@ -86,14 +79,11 @@
   --auction-soft: rgba(202, 138, 4, 0.13);
   --auction-fill: #ca8a04;
   --fair: #9333ea;
-  --vwap: #0369a1;
+  --vwap: #475569;
   --ai: #b93e0a;
   --grid: rgba(15, 23, 42, 0.085);
   --crosshair: rgba(15, 23, 42, 0.32);
-  --panel-sheen: rgba(255, 255, 255, 0);
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 28px -16px rgba(15, 23, 42, 0.16);
   --shadow-pop: 0 2px 6px rgba(15, 23, 42, 0.08), 0 16px 36px -12px rgba(15, 23, 42, 0.24);
-  --shadow-chip: 0 1px 2px rgba(15, 23, 42, 0.12);
   --on-buy: #fff;
   --on-sell: #fff;
   --on-accent: #fff;
@@ -123,11 +113,7 @@ html {
 }
 
 body {
-  background:
-    radial-gradient(1100px 520px at 10% -14%, var(--glow-a), transparent 65%),
-    radial-gradient(900px 420px at 95% -10%, var(--glow-b), transparent 60%),
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   color: var(--text);
   font: 13px/1.45 var(--font-ui);
   -webkit-font-smoothing: antialiased;
@@ -186,7 +172,7 @@ canvas:focus-visible,
   left: 10px;
   z-index: 60;
   padding: 9px 14px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--accent-strong);
   color: var(--on-accent);
   font-weight: 650;
@@ -231,8 +217,7 @@ canvas:focus-visible,
   height: calc(56px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) 16px 0;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
-  backdrop-filter: blur(14px) saturate(140%);
+  background: var(--bg);
 }
 
 .brand {
@@ -243,34 +228,15 @@ canvas:focus-visible,
   text-decoration: none;
 }
 
-.brand .logo {
-  border-radius: 8px;
-  box-shadow: 0 6px 18px -6px rgba(108, 114, 255, 0.7);
-}
-
 .wordmark {
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
-.wordmark span {
-  color: var(--muted);
-  font-weight: 500;
-  transition: color 0.15s;
-}
-
-.brand:hover .wordmark span {
-  color: var(--text);
-}
-
 .views {
   display: flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--surface-sunken);
+  gap: 4px;
 }
 
 .view-tab {
@@ -281,7 +247,7 @@ canvas:focus-visible,
   height: 30px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--muted);
   font-weight: 600;
@@ -296,7 +262,6 @@ canvas:focus-visible,
 .view-tab.active {
   background: var(--surface-raised);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-chip);
 }
 
 .topbar-end {
@@ -306,58 +271,6 @@ canvas:focus-visible,
   margin-left: auto;
 }
 
-.live-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.live-badge .faint {
-  padding-left: 8px;
-  border-left: 1px solid var(--border);
-  color: var(--muted);
-}
-
-.pulse {
-  position: relative;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--buy);
-}
-
-.pulse::after {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: var(--buy-strong);
-  content: "";
-  animation: ring 2s ease-out infinite;
-}
-
-@keyframes ring {
-  80%,
-  100% {
-    opacity: 0;
-    transform: scale(3);
-  }
-}
-
-/* While the market is paused, nothing pretends to be live. */
-.paused .pulse::after,
-.paused .phase::before {
-  animation: none;
-}
-
 .button {
   display: inline-flex;
   align-items: center;
@@ -365,7 +278,7 @@ canvas:focus-visible,
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--surface-raised);
   color: var(--text);
   font-weight: 600;
@@ -394,7 +307,7 @@ canvas:focus-visible,
   height: 32px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--surface-raised);
   color: var(--text-2);
   transition: color 0.15s, border-color 0.15s, background 0.15s, transform 0.1s;
@@ -414,7 +327,7 @@ canvas:focus-visible,
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface-sunken);
 }
 
@@ -423,7 +336,7 @@ canvas:focus-visible,
   min-width: 34px;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font-size: 12px;
@@ -439,7 +352,7 @@ canvas:focus-visible,
 .segmented button[aria-checked="true"] {
   background: var(--surface-raised);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-chip);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .loading {
@@ -451,26 +364,12 @@ canvas:focus-visible,
   color: var(--muted);
 }
 
-.loading .logo {
-  border-radius: 15px;
-  box-shadow: 0 14px 40px -10px rgba(108, 114, 255, 0.75);
-  animation: breathe 1.6s ease-in-out infinite;
-}
-
 .loading.error {
   color: var(--sell);
 }
 
 .loading.error .logo {
-  animation: none;
   filter: grayscale(1);
-}
-
-@keyframes breathe {
-  50% {
-    transform: scale(0.92);
-    opacity: 0.75;
-  }
 }
 
 /* Market header -------------------------------------------------------------------------------------------------- */
@@ -491,8 +390,7 @@ canvas:focus-visible,
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, var(--panel-sheen), transparent), var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface);
 }
 
 .tickers {
@@ -521,13 +419,11 @@ canvas:focus-visible,
 .ticker[aria-selected="true"] {
   border-color: var(--border-strong);
   background: var(--surface-raised);
-  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .ticker-name {
   font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.03em;
 }
 
 .spark {
@@ -638,10 +534,8 @@ canvas:focus-visible,
 
 .stats dt {
   color: var(--muted);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
 .stats dd {
@@ -666,47 +560,17 @@ canvas:focus-visible,
 }
 
 .phase {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: var(--buy-soft);
   color: var(--buy);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 650;
   white-space: nowrap;
 }
 
-.phase::before {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  content: "";
-  animation: blink 1.6s ease-in-out infinite;
-}
-
 .phase.auction {
-  background: var(--auction-soft);
   color: var(--auction);
 }
 
-.phase.closed {
-  background: var(--hover);
+.phase.still {
   color: var(--muted);
-}
-
-.phase.closed::before {
-  animation: none;
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0.3;
-  }
 }
 
 .countdown,
@@ -785,7 +649,7 @@ canvas:focus-visible,
   height: 32px;
   padding: 0 8px 0 11px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--surface-raised);
   font-size: 12.5px;
   font-weight: 650;
@@ -814,7 +678,7 @@ canvas:focus-visible,
   min-width: 168px;
   padding: 5px;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
 }
@@ -827,7 +691,7 @@ canvas:focus-visible,
   height: 30px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -889,8 +753,7 @@ canvas:focus-visible,
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, var(--panel-sheen), transparent 160px), var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--surface);
 }
 
 .chart-panel {
@@ -931,7 +794,6 @@ canvas:focus-visible,
   margin: 0;
   font-size: 12.5px;
   font-weight: 650;
-  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
@@ -971,9 +833,6 @@ canvas:focus-visible,
 
 .auction-status {
   overflow: hidden;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--auction-soft);
   color: var(--auction);
   font-size: 12px;
   font-weight: 600;
@@ -994,7 +853,7 @@ canvas:focus-visible,
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text-2);
   transition: color 0.15s, background 0.15s;
@@ -1051,7 +910,6 @@ canvas:focus-visible,
 
 .legend-symbol {
   font-size: 13px;
-  letter-spacing: 0.02em;
 }
 
 .legend-chip {
@@ -1090,7 +948,7 @@ canvas:focus-visible,
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   color: var(--text-2);
   font-size: 11.5px;
@@ -1140,12 +998,11 @@ canvas:focus-visible,
   height: 28px;
   padding: 0 10px 0 12px;
   border: 1px solid var(--accent);
-  border-radius: 999px;
-  background: var(--accent-soft);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
-  backdrop-filter: blur(6px);
 }
 
 .columns {
@@ -1153,10 +1010,8 @@ canvas:focus-visible,
   flex: none;
   padding: 0 14px 4px;
   color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
 .columns span:not(:first-child) {
@@ -1272,7 +1127,7 @@ canvas:focus-visible,
 }
 
 .level .orders {
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .book-mid {
@@ -1379,7 +1234,7 @@ canvas:focus-visible,
 .speed-button.compact {
   height: 26px;
   padding: 0 6px 0 9px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   font-size: 12px;
 }
 
@@ -1389,7 +1244,7 @@ canvas:focus-visible,
   min-width: 190px;
   padding: 10px 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
   font-size: 12px;
@@ -1492,10 +1347,8 @@ canvas:focus-visible,
 }
 
 .cross-tag {
-  font-size: 10px;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 650;
 }
 
 /* A large print: bold, over a bar sized to the trade. */
@@ -1574,19 +1427,18 @@ canvas:focus-visible,
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: var(--surface-sunken);
 }
 
 .side-button {
   height: 34px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font-weight: 700;
-  letter-spacing: 0.02em;
-  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+  transition: background 0.15s, color 0.15s;
 }
 
 .side-button:hover {
@@ -1595,13 +1447,11 @@ canvas:focus-visible,
 
 .side-button.buy[aria-checked="true"] {
   background: var(--buy-fill);
-  box-shadow: 0 8px 20px -10px var(--buy-fill);
   color: var(--on-buy);
 }
 
 .side-button.sell[aria-checked="true"] {
   background: var(--sell-fill);
-  box-shadow: 0 8px 20px -10px var(--sell-fill);
   color: var(--on-sell);
 }
 
@@ -1642,10 +1492,8 @@ canvas:focus-visible,
 .field-label {
   width: fit-content;
   color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .stepper {
@@ -1654,7 +1502,7 @@ canvas:focus-visible,
   height: 38px;
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface-sunken);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -1718,7 +1566,7 @@ input.inline[aria-invalid="true"] {
 .chips button {
   height: 26px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
   color: var(--text-2);
   font-size: 12px;
@@ -1779,7 +1627,7 @@ input.inline {
   width: 58px;
   height: 24px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -1791,7 +1639,7 @@ input.inline {
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface-sunken);
   font-size: 12.5px;
 }
@@ -1820,9 +1668,8 @@ input.inline {
   min-height: 42px;
   padding: 0 12px;
   border: 0;
-  border-radius: 11px;
-  background: linear-gradient(180deg, var(--buy-fill), color-mix(in srgb, var(--buy-fill) 90%, black));
-  box-shadow: 0 12px 26px -14px var(--buy-fill);
+  border-radius: var(--radius);
+  background: var(--buy-fill);
   color: var(--on-buy);
   font-size: 14px;
   font-weight: 700;
@@ -1830,8 +1677,7 @@ input.inline {
 }
 
 .ticket[data-side="SELL"] .submit {
-  background: linear-gradient(180deg, var(--sell-fill), color-mix(in srgb, var(--sell-fill) 90%, black));
-  box-shadow: 0 12px 26px -14px var(--sell-fill);
+  background: var(--sell-fill);
   color: var(--on-sell);
 }
 
@@ -1864,7 +1710,6 @@ input.inline {
   flex: none;
   padding: 12px 14px 14px;
   border-top: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface-sunken), transparent);
 }
 
 .pnl-row {
@@ -1993,7 +1838,7 @@ input.inline {
   height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font-size: 12.5px;
@@ -2012,22 +1857,16 @@ input.inline {
 }
 
 .count {
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--hover);
-  color: var(--text-2);
-  font-size: 10.5px;
+  color: var(--muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  line-height: 16px;
-  text-align: center;
 }
 
 .text-button {
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
   font-size: 12px;
@@ -2060,11 +1899,9 @@ input.inline {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 11.5px;
+  font-weight: 500;
   text-align: left;
-  text-transform: uppercase;
 }
 
 .account-table td {
@@ -2113,7 +1950,7 @@ input.inline {
   height: 24px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   line-height: 1;
@@ -2127,7 +1964,7 @@ input.inline {
 .status,
 .liquidity {
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--hover);
   color: var(--text-2);
   font-size: 11px;
@@ -2189,33 +2026,8 @@ input.inline {
   gap: 6px;
 }
 
-.status-item.end {
-  gap: 0;
-  margin-left: auto;
-}
-
-.status-item.end .icon {
-  width: 14px;
-  height: 14px;
-  margin-right: 6px;
-  color: var(--auction);
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.dot.running {
-  background: var(--buy);
-  box-shadow: 0 0 0 3px var(--buy-soft);
-}
-
-.dot.paused {
-  background: var(--auction-fill);
-  box-shadow: 0 0 0 3px var(--auction-soft);
+:root:not([data-view="market"]) .of-market {
+  display: none;
 }
 
 .link {
@@ -2250,7 +2062,7 @@ input.inline {
   max-width: min(420px, calc(100vw - 32px));
   padding: 10px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: var(--surface-raised);
   box-shadow: var(--shadow-pop);
   color: var(--text);
@@ -2287,7 +2099,7 @@ input.inline {
 
 .shortcuts-link {
   min-height: 24px;
-  margin-left: 6px;
+  margin-left: auto;
   padding: 0;
   border: 0;
   background: none;
@@ -2321,7 +2133,6 @@ input.inline {
 
 .dialog::backdrop {
   background: color-mix(in srgb, var(--bg) 55%, transparent);
-  backdrop-filter: blur(3px);
 }
 
 @keyframes dialog-in {
@@ -2435,7 +2246,7 @@ input.inline {
 
 .example:hover {
   border-color: var(--border-strong);
-  background: linear-gradient(var(--hover), var(--hover)), var(--surface-raised);
+  background: var(--surface-raised);
 }
 
 .example:active {
@@ -2444,7 +2255,7 @@ input.inline {
 
 .example.running {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: linear-gradient(120deg, var(--accent-soft), transparent 75%), var(--surface-raised);
+  background: var(--accent-soft);
 }
 
 .example-head {
@@ -2486,7 +2297,6 @@ input.inline {
 }
 
 .example-state .done,
-.example-state .bars,
 .example.played .example-state .play,
 .example.running .example-state .play,
 .example.running .example-state .done {
@@ -2500,44 +2310,6 @@ input.inline {
 
 .example.played .example-state .done {
   display: block;
-}
-
-.example.running .example-state .bars {
-  display: flex;
-}
-
-.bars {
-  align-items: flex-end;
-  gap: 2px;
-  height: 10px;
-}
-
-.bars i {
-  width: 2px;
-  height: 100%;
-  border-radius: 1px;
-  background: currentColor;
-  transform-origin: bottom;
-  animation: bars 0.9s var(--ease) infinite;
-}
-
-.bars i:nth-child(2) {
-  animation-delay: -0.3s;
-}
-
-.bars i:nth-child(3) {
-  animation-delay: -0.6s;
-}
-
-@keyframes bars {
-  0%,
-  100% {
-    transform: scaleY(0.35);
-  }
-
-  50% {
-    transform: scaleY(1);
-  }
 }
 
 .example-text {
@@ -2562,7 +2334,7 @@ input.inline {
   left: 0;
   width: 100%;
   height: 2px;
-  background: linear-gradient(90deg, var(--accent-strong), var(--accent));
+  background: var(--accent-strong);
   opacity: 0;
   transform: scaleX(var(--progress, 0));
   transform-origin: left;
@@ -2571,26 +2343,6 @@ input.inline {
 
 .example.running .example-progress {
   opacity: 1;
-}
-
-.examples-note {
-  flex: none;
-  margin: 0;
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
-.examples-note a {
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.examples-note a:hover {
-  color: var(--text);
 }
 
 .console {
@@ -2603,7 +2355,6 @@ input.inline {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-sunken);
-  box-shadow: var(--shadow);
 }
 
 .console-head {
@@ -2614,28 +2365,7 @@ input.inline {
   height: 42px;
   padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--panel-sheen), transparent), var(--surface);
-}
-
-.console-lights {
-  display: flex;
-  gap: 7px;
-}
-
-.console-lights i {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--sell);
-  opacity: 0.75;
-}
-
-.console-lights i:nth-child(2) {
-  background: var(--auction);
-}
-
-.console-lights i:nth-child(3) {
-  background: var(--buy);
+  background: var(--surface);
 }
 
 .console-title {
@@ -2647,18 +2377,6 @@ input.inline {
   color: var(--text);
   font: 600 12px var(--font-mono);
   white-space: nowrap;
-}
-
-.console-title .icon {
-  color: var(--accent);
-}
-
-.console-title .faint {
-  margin-left: 4px;
-  padding-left: 12px;
-  border-left: 1px solid var(--border-strong);
-  color: var(--muted);
-  font: 400 12px var(--font-ui);
 }
 
 .console-actions {
@@ -2701,8 +2419,7 @@ input.inline {
 .t-echo {
   margin: 12px calc(-1 * var(--console-pad)) 3px;
   padding: 3px var(--console-pad);
-  background: linear-gradient(90deg, var(--accent-soft), transparent 75%);
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--accent-soft);
   color: var(--text);
 }
 
@@ -2713,8 +2430,7 @@ input.inline {
 .t-fail {
   margin: 0 calc(-1 * var(--console-pad));
   padding: 0 var(--console-pad);
-  background: linear-gradient(90deg, var(--sell-soft), transparent 70%);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--sell) 70%, transparent);
+  background: var(--sell-soft);
 }
 
 .t-prompt,
@@ -2746,7 +2462,7 @@ input.inline {
 
 .t-dim.t-buy,
 .t-dim.t-sell {
-  opacity: 0.7;
+  font-weight: 400;
 }
 
 .t-dim.t-buy {
@@ -2786,7 +2502,7 @@ input.inline {
 }
 
 .t-trade {
-  color: var(--vwap);
+  color: var(--text);
 }
 
 .t-phase {
@@ -2918,41 +2634,26 @@ kbd {
   scroll-margin-top: calc(56px + env(safe-area-inset-top));
 }
 
-.of-duel,
-:root[data-view="duel"] .of-market {
-  display: none;
-}
-
-:root[data-view="duel"] .of-duel {
-  display: inline;
-}
-
 /* Choosing an opponent. */
 .duel-start {
   display: flex;
   flex-direction: column;
   gap: 22px;
-  width: min(960px, 100%);
+  width: min(760px, 100%);
   margin: auto;
   padding: 36px 16px;
 }
 
-.duel-intro {
-  text-align: center;
-}
-
 .duel-intro h1 {
-  margin: 0 0 10px;
-  font-size: clamp(28px, 4.4vw, 42px);
-  font-weight: 750;
-  letter-spacing: -0.025em;
-  line-height: 1.1;
-  text-wrap: balance;
+  margin: 0 0 6px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
 }
 
 .duel-intro p {
-  max-width: 58ch;
-  margin: 0 auto;
+  margin: 0;
   color: var(--text-2);
   font-size: 16px;
   line-height: 1.5;
@@ -2986,9 +2687,9 @@ kbd {
   display: grid;
   grid-template-rows: auto 1fr auto;
   gap: 4px;
-  padding: 14px 44px 14px 16px;
+  padding: 14px 14px 14px 16px;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface-raised);
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
@@ -3029,6 +2730,7 @@ kbd {
   color: var(--text-2);
   font-size: 13px;
   line-height: 1.4;
+  text-wrap: balance;
 }
 
 .level-figure {
@@ -3053,8 +2755,7 @@ kbd {
 .duel-go .submit,
 .duel-result .submit {
   position: static;
-  background: linear-gradient(180deg, var(--accent-strong), color-mix(in srgb, var(--accent-strong) 88%, black));
-  box-shadow: 0 12px 26px -14px var(--accent-strong);
+  background: var(--accent-strong);
   color: var(--on-accent);
 }
 
@@ -3071,40 +2772,28 @@ kbd {
   line-height: 1.5;
 }
 
-.duel-rules {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  margin: 0;
-  padding: 0 4px;
-  list-style: none;
+.duel-how {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.55;
 }
 
-.duel-rules h2 {
-  margin: 0 0 4px;
-  font-size: 14px;
+.duel-how h2 {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 15px;
   font-weight: 650;
 }
 
-.duel-rules p,
-.duel-tip {
+.duel-how ul {
+  display: grid;
+  gap: 4px;
   margin: 0;
-  color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.5;
-  text-wrap: pretty;
+  padding-left: 18px;
 }
 
-.duel-tip {
-  padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.duel-tip b {
-  margin-right: 6px;
-  color: var(--accent);
+.duel-how p {
+  margin: 10px 0 0;
 }
 
 .duel-notice {
@@ -3112,10 +2801,6 @@ kbd {
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.5;
-}
-
-.duel-start > .duel-notice {
-  text-align: center;
 }
 
 /* The game. */
@@ -3140,6 +2825,11 @@ kbd {
 
 .duel-book-panel {
   grid-area: book;
+}
+
+/* Here the shares behind the best prices lean the other way from where the price goes next, so their sum misleads. */
+.duel-book-panel .imbalance {
+  display: none;
 }
 
 .duel-race-panel {
@@ -3173,46 +2863,25 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* An icon, and beside it who it is and what their account is worth, over what they have made. */
+/* Who it is and what their account is worth, over what they have made. */
 .score {
   display: grid;
-  align-items: center;
-  grid-template-areas:
-    "icon who"
-    "icon gain";
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 12px;
-}
-
-.score .icon {
-  grid-area: icon;
-  width: 38px;
-  height: 38px;
-  padding: 7px;
-  border-radius: 11px;
-}
-
-.score.you .icon {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.score.ai .icon {
-  background: color-mix(in srgb, var(--ai) 15%, transparent);
-  color: var(--ai);
 }
 
 .score.ai {
-  grid-template-areas:
-    "who icon"
-    "gain icon";
-  grid-template-columns: minmax(0, 1fr) auto;
   text-align: right;
+}
+
+.score.you b {
+  color: var(--accent);
+}
+
+.score.ai b {
+  color: var(--ai);
 }
 
 .score-who {
   display: flex;
-  grid-area: who;
   gap: 8px;
   color: var(--text-2);
   font-size: 12.5px;
@@ -3227,7 +2896,6 @@ kbd {
 }
 
 .score-gain {
-  grid-area: gain;
   font-size: 24px;
   font-weight: 750;
   letter-spacing: -0.02em;
@@ -3363,6 +3031,24 @@ kbd {
   padding: 12px 14px 14px;
 }
 
+.duel-hint {
+  min-height: calc(2lh + 16px);  /* so that the buttons hold still while it changes */
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.duel-hint .up {
+  color: var(--buy);
+}
+
+.duel-hint .down {
+  color: var(--sell);
+}
+
 .trade-buttons {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3377,7 +3063,7 @@ kbd {
   min-height: 58px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 11px;
+  border-radius: var(--radius);
   font-variant-numeric: tabular-nums;
   transition: filter 0.15s, transform 0.1s, opacity 0.15s;
 }
@@ -3518,7 +3204,7 @@ kbd {
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--border);
   font-variant-numeric: tabular-nums;
 }
@@ -3666,20 +3352,13 @@ kbd {
   }
 
   .score {
-    grid-template-areas: "icon who gain";
-    grid-template-columns: auto auto minmax(0, 1fr);
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
   }
 
   .score.ai {
-    grid-template-areas: "gain who icon";
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
-  .score .icon {
-    width: 30px;
-    height: 30px;
-    padding: 5px;
-    border-radius: 9px;
+    flex-direction: row-reverse;
   }
 
   .score-value {
@@ -3744,12 +3423,6 @@ kbd {
   }
 }
 
-@media (max-width: 1100px) {
-  .live-badge .faint {
-    display: none;
-  }
-}
-
 /* A wide chart has room for its legend on one line, and gives the candles the other. */
 @media (min-width: 1560px) {
   .chart-legend {
@@ -3766,6 +3439,18 @@ kbd {
     right: auto;
     bottom: auto;
     left: calc(16px + env(safe-area-inset-left));
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* So they do in a short window, below the chart's legend. */
+@media (min-width: 861px) and (min-height: 560px) and (max-height: 799px) {
+  :root[data-view="duel"]:has(.duel-board:not([hidden], [data-stage="finished"])) .toasts {
+    top: 200px;
+    right: auto;
+    bottom: auto;
+    left: 24px;
     flex-direction: column;
     align-items: flex-start;
   }
@@ -3789,10 +3474,6 @@ kbd {
 
 /* A shorter screen tightens the ticket so that the whole order, and its button, fit without scrolling. */
 @media (min-width: 1280px) and (max-height: 860px) {
-  .examples-note {
-    display: none;
-  }
-
   .ticket {
     gap: 6px;
     padding-block: 8px;
@@ -3858,13 +3539,8 @@ kbd {
     padding-block: 22px;
   }
 
-  .duel-levels,
-  .duel-rules {
+  .duel-levels {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .duel-rules {
-    gap: 12px;
   }
 
   .duel-go .submit {
@@ -3899,13 +3575,6 @@ kbd {
     padding: 8px 12px;
   }
 
-  .score,
-  .score.ai {
-    grid-template-areas: "who" "gain";
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .score .icon,
   .score-value {
     display: none;
   }
@@ -3959,12 +3628,6 @@ kbd {
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
-  }
-
-  .wordmark span,
-  .live-badge,
-  .view-tab .icon {
-    display: none;
   }
 
   .marketbar {
@@ -4022,6 +3685,7 @@ kbd {
     overflow-x: auto;
     overflow-y: hidden;
     scroll-snap-type: x mandatory;
+    scroll-padding-inline: 10px;  /* as the panel's */
     scrollbar-width: none;
   }
 
@@ -4029,8 +3693,6 @@ kbd {
     scroll-snap-align: start;
   }
 
-  .examples-note,
-  .console-title .faint,
   .command-hint:has(> .hint-tips) {
     display: none;
   }
@@ -4045,10 +3707,6 @@ kbd {
       "depth";
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 400px auto 520px 340px 320px 260px;
-  }
-
-  .status-item.end {
-    margin-left: 0;
   }
 
   .shortcuts-link {

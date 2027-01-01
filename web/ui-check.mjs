@@ -299,7 +299,7 @@ await check('the market runs, and pausing stops it', async () => {
   const paused = await read('#clock');
   await sleep(500);
   expect((await read('#clock')) === paused, 'the clock moved while paused');
-  expect((await read('#engine-state')) === 'Engine paused', 'the status bar should say the engine is paused');
+  expect((await read('#phase')) === 'Paused', 'the page should say that the market is paused');
   await page.click('#play');
 });
 
@@ -387,6 +387,7 @@ await check('a duel starts against the level chosen, and shows no fair value', a
   expect(!/fair/i.test(await read('#duel')), 'the hidden fair value should not be on the page');
   const levels = await page.$$eval('#duel-book .level .px', (cells) => cells.filter((cell) => cell.textContent).length);
   expect(levels >= 10, `the order book shows ${levels} levels`);
+  expect(await page.$eval('#duel-hint', (hint) => hint.hidden), 'only Easy should give hints');
   await screenshot('duel');
 });
 
@@ -590,6 +591,7 @@ await screenshot('market-phone');
 
 await check('a duel fits a phone, with its buttons in reach', async () => {
   await page.tap('.view-tab[data-view="duel"]');
+  await page.tap('.level-card:has([value="easy"])');
   await page.tap('#duel-play');
   await wind(3);
   await page.waitForSelector('#duel-board[data-stage="playing"]', { timeout: 5_000 });
@@ -599,6 +601,8 @@ await check('a duel fits a phone, with its buttons in reach', async () => {
   expect(wide <= screen && bar <= screen, `the page is ${wide}px wide and its top bar ${bar}px on a ${screen}px screen`);
   const buy = await (await page.$('.trade-button.buy')).boundingBox();
   expect(buy.y + buy.height <= 844, `the Buy button ends ${buy.y + buy.height}px down an 844px screen`);
+  const hint = await read('#duel-hint');
+  expect(/^(↑ Up|↓ Down) \d+\.\d\d in 5 seconds|hardly moved/.test(hint), `on Easy, the hint should say where the price goes: ${hint}`);
   await screenshot('duel-phone');
 });
 
