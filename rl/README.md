@@ -7,6 +7,7 @@ This folder trains the AI for [duels](../README.md#duels) and measures how good 
 | [ppo.py](ppo.py) | The network and how it learns |
 | [strategies.py](strategies.py) | What it is measured against: a simple market maker, the Avellaneda-Stoikov formula, a one-line rule, and a linear forecast |
 | [tune.py](tune.py) | Finds the best settings for each of those, with the same budget |
+| [people.py](people.py) | Stand-ins for the people who will play it, to set its levels and to find out what helps a beginner |
 | [export.py](export.py) | Writes the AI's three levels into the engine |
 | [final.py](final.py) | The final test, which runs once |
 | [evaluate.py](evaluate.py), [compare.py](compare.py) | Which markets are for what, how strategies play and are compared, and a comparison for while the work goes on |
@@ -17,7 +18,8 @@ uv sync                                     # Python 3.12, PyTorch, NumPy, and t
 uv run ppo.py runs/full --rounds 1000       # trains on a million games, and says how it is doing
 uv run tune.py                              # finds the others' settings, and writes tuned.json
 uv run compare.py runs/full                 # the AI and the others, side by side
-uv run export.py runs/full 48 64 92000      # Easy, Medium, and Hard, into src/duel_levels.cpp
+uv run export.py runs/full 11 48 92000      # Easy, Medium, and Hard, into src/duel_levels.cpp
+uv run people.py                            # how often simple habits beat each level
 uv run final.py                             # shows the final test's result
 uv run pytest
 ```
@@ -27,6 +29,8 @@ uv run pytest
 Once a second it reads what a player sees: ten levels of the order book on each side, how the price moved over the last 30 seconds, its own quotes and position, and the time left. It never sees the simulator's hidden fair value, in training or in play.
 
 It then makes one of 34 choices: wait, buy or sell 200 to 2,000 shares at once, or quote 1,000 shares on either side or both, from a tick inside the best price to five ticks behind it. What it reads, what it can choose, and the network itself are defined in C++ ([duel_policy.hpp](../include/tradematch/duel_policy.hpp)), with only arithmetic that every platform rounds alike, so it makes the same moves in the browser, in the tests, and wherever a score is checked. Its 8,650 weights are 16-bit numbers inside the engine, and a decision takes about 3 microseconds.
+
+**Its moves take half a second to arrive**, as every program's do here, because that is about what a person needs to see something and press a key. In the first version of the game they arrived at once. That turned out to be worth more than anything the AI had learned: see [what speed was worth](#what-speed-was-worth).
 
 The network reads each market twice with the same weights, once as a buyer and once as a seller, whose view is the exact mirror image. That halves what there is to learn, and means it can't pick up a habit of buying from markets that happened to rise.
 
@@ -45,16 +49,33 @@ The design was settled in about 30 trial runs of 20,000 to 77,000 games, scored 
 | A third of the exploration (entropy) | -53 ± 6 |
 | A network twice as wide | +4 ± 5 |
 
+Those runs were played in the first version of the game, where moves arrived at once. With the half second, seven more runs of 79,000 games tried the design again: what comes later counting 5% less a second instead of 10%, a half and a quarter of the penalty, learning to predict the price on the side, and other random seeds. They all ended between $1,422 and $1,489, no further apart than two seeds are, so the design stayed.
+
 ## Its three levels
 
-They are one training run's network at three points: after 48 and 64 of the small steps in which it learns from its first 1,024 games, and at the end, after 92,000. It gets good quickly, so the beginners have to be caught early. They were chosen by playing them against rough stand-ins for visitors, who act every few seconds on what the screen showed a second before. Real visitors will differ:
+They are one training run's network at three points: after 11 and 48 of the small steps in which it learns from its first 1,024 games, and at the end, after 92,000. After 11 steps it trades about 20 times a game, and badly. By the 14th it has learned that not trading at all is better, and only around the 40th does it start to make money.
 
-| | Easy | Medium | Hard |
-| --- | ---: | ---: | ---: |
-| Dollars it makes alone, on 1,000 tuning markets | 485 | 948 | 2,168 |
-| Someone who does nothing ends ahead of it | 25% | 6% | 0% |
-| Someone who follows the trend | 35% | 10% | 0% |
-| Someone who reads the best prices every 4 seconds | 45% | 26% | 1% |
+Which steps to take was decided by [people.py](people.py), which plays simple habits against the AI as a person would: looking at the market every few seconds, and acting a second and a half after each look. This is how often each ends ahead of it, in 2,000 tuning markets they trade in together:
+
+| | Makes alone, in dollars a game | Easy | Medium | Hard |
+| --- | ---: | ---: | ---: | ---: |
+| *The AI* | | *-272* | *457* | *1,495* |
+| Does nothing | 0 | 62% | 24% | 0% |
+| Guesses every 10 seconds, with 500 shares | -67 | 59% | 25% | 0% |
+| Trusts the whole order book | -325 | 50% | 24% | 3% |
+| Trusts the sizes at the best prices | 256 | 66% | 42% | 4% |
+| Follows the trend, with 500 shares | 296 | 71% | 39% | 0% |
+| Follows the trend | 526 | 76% | 53% | 9% |
+
+So a beginner should win most games against Easy, and someone who reads the market well about every other game against Medium. Real people will differ. In the first version of the game Easy made $480 a game, none of the habits tried against it won even half the time, and it proved too hard for a beginner.
+
+## What helps a person
+
+The same habits, each alone in the market, say what to tell a beginner:
+
+- **Going the way the price went for the last five seconds pays best**, and it is easy to see. It is no sure thing: over the next five seconds the price goes on the same way 56% of the time, and turns back 41%. On Easy, the page points it out, and says so.
+- **Comparing the sizes at the two best prices** pays half as much. A program that reacted at once made $1,437 a game with it, but most of that is gone by the time a hand has acted.
+- **Believing what the whole order book seems to say loses money.** Just before the price rises by four ticks or more, the best bid holds one and a half times as many shares as the best offer, but behind them there are fewer shares bid for than offered. Market makers who would pay more than the best offer can't bid through it, so their bids pile up at the best price and leave the ones behind it thin. The page used to sum the book up in a bar, which so pointed the wrong way. The duel leaves it out.
 
 ## What it is measured against
 
@@ -66,7 +87,7 @@ They are one training run's network at three points: after 48 and 64 of the smal
 
 The last two are there because the formula alone would be too easy. Market makers in this simulator never trade through old orders, so after the fair value moves, those orders have to be used up before the price can follow, and until then the book shows where it is heading. Anyone can see that, and the formula ignores it.
 
-Each one's settings are the best of 768 drawn at random, over 307,000 games. For comparison, the AI's design took about 1.3 million games of trials, and its training another million.
+Each one's settings are the best of 768 drawn at random, over 307,000 games, and were found again when moves began to take half a second. For comparison, the AI's design took about 1.9 million games of trials, and its training another million.
 
 ## Which markets are for what
 
@@ -75,28 +96,29 @@ Each one's settings are the best of 768 drawn at random, over 307,000 games. For
 | 0 to 499,999,999 | Training. A run plays each market once |
 | 500,000,000 to 500,009,999 | Tuning: every setting is chosen on these, the AI's included |
 | 600,000,000 to 600,009,999 | Progress reports, while the work went on |
-| 900,000,000 to 900,009,999 | The final test, run once |
+| 900,000,000 to 900,009,999 | The final test of the first version of the game, run once |
+| 910,000,000 to 910,009,999 | The final test of this one, run once |
 
 Strategies are compared in pairs, on the same markets. What a market does to both then cancels out, and a difference that would take tens of thousands of separate games to see shows up in two thousand.
 
 ## The final test
 
-10,000 markets that nothing had been chosen by, played once. The AI, its levels, and the others' settings were committed first ([567eefe](https://github.com/AdrianTrill/TradeMatch-Engine/commit/567eefe)), so that nothing could be changed after seeing how it went. Everything is in dollars a game, with 95% confidence intervals. "Hard makes more by" compares two strategies on the same markets, each alone in them. "Hard wins" is how often it ends ahead when they play each other in one market, from both seats:
+10,000 markets that nothing had been chosen by, played once. The AI, its levels, and the others' settings were committed first ([accc0bb](https://github.com/AdrianTrill/TradeMatch-Engine/commit/accc0bb)), so that nothing could be changed after seeing how it went. Everything is in dollars a game, with 95% confidence intervals. "Hard makes more by" compares two strategies on the same markets, each alone in them. "Hard wins" is how often it ends ahead when they play each other in one market, from both seats:
 
 | | Alone in the market | Hard makes more by | Hard wins |
 | --- | ---: | ---: | ---: |
-| **Hard** | **2,142 ± 13** | | |
-| Medium | 936 ± 13 | | |
-| Easy | 484 ± 14 | | |
-| Nothing | 0 | 2,142 ± 13 | 100% |
-| Simple market maker | 0 ± 0 | 2,142 ± 13 | 100% |
-| Avellaneda-Stoikov formula | 0 ± 0 | 2,142 ± 13 | 100% |
-| One-line rule | 1,437 ± 13 | 704 ± 9 | 96% |
-| Linear forecast | 1,738 ± 14 | **404 ± 8** | 84% |
+| **Hard** | **1,495 ± 12** | | |
+| Medium | 482 ± 14 | | |
+| Easy | -258 ± 18 | | |
+| Nothing | 0 | 1,495 ± 12 | 100% |
+| Simple market maker | -1 ± 0 | 1,495 ± 12 | 100% |
+| Avellaneda-Stoikov formula | 0 ± 0 | 1,495 ± 12 | 100% |
+| One-line rule | 819 ± 14 | 676 ± 10 | 91% |
+| Linear forecast | 1,436 ± 14 | **58 ± 9** | 56% |
 
-**The formula ends up doing nothing, and that is its best.** Resting orders once a second loses money in this market, at every distance tried: $990 a game at the best prices, $177 ten ticks behind them, and $19 at thirty. A quote is stale for up to a second, and it fills mostly when the price is about to run through it: a share that a maker quoting a tick from the middle gets is worth 3.5 cents less five seconds later. So the best settings of the formula and of the simple maker quote 57 ticks away or more, where next to nothing reaches them.
+**It beats everything here, but an ordinary regression only just.** What sets the two apart is how they get there, as measured on 2,000 of the progress markets. The AI holds 394 shares on average against the forecast's 961, and its results vary less from game to game, with a standard deviation of $611 against $738. It also trades twice as much: 42% of the 32,000 shares its position changes by in a game come from seconds in which it only rests orders, which the forecast never does.
 
-**What the AI does differently.** It takes when the book leans, as the forecast does, but more than half of the 67,000 shares its position changes by in a game come from seconds in which it only rests orders, which it places where and when they pay. It also holds 507 shares on average, against the forecast's 969, so it makes more with about half as much at stake.
+**The formula ends up doing nothing, and that is its best.** Resting 300 shares a side once a second loses money in this market, at every distance tried: $1,342 a game a tick from the middle price, $342 at ten, and $49 at thirty. Such an order fills mostly when the price is about to run through it: a share that a maker quoting a tick from the middle gets is worth 3.7 cents less five seconds later. So the best settings of the formula and of the simple maker quote 57 ticks away or more, where next to nothing reaches them.
 
 ### Markets it had never seen
 
@@ -104,22 +126,31 @@ Nothing was adjusted for these, for anyone:
 
 | Market | Hard | Linear forecast | One-line rule | Avellaneda-Stoikov | Hard's lead over the best of them |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| The one it trained in | 2,142 ± 13 | 1,738 ± 14 | 1,437 ± 13 | 0 ± 0 | 404 ± 8 |
-| Twice the volatility | 2,579 ± 16 | 2,306 ± 19 | 2,008 ± 17 | 0 ± 0 | 273 ± 14 |
-| Three times the news | 3,951 ± 20 | 3,573 ± 22 | 2,914 ± 20 | 0 ± 0 | 379 ± 13 |
-| One market maker instead of four | 1,464 ± 62 | 1,343 ± 15 | -569 ± 12 | 30 ± 2 | 121 ± 62, which is luck: see below |
-| Old orders picked off at once | -61 ± 10 | -35 ± 19 | -290 ± 14 | 5 ± 1 | -66 ± 10 |
+| The one it trained in | 1,495 ± 12 | 1,436 ± 14 | 819 ± 14 | 0 ± 0 | 58 ± 9 |
+| Twice the volatility | 1,260 ± 15 | 1,425 ± 20 | 975 ± 18 | 0 ± 0 | **-165 ± 16** |
+| Three times the news | 2,700 ± 18 | 2,712 ± 22 | 1,829 ± 21 | 0 ± 0 | -12 ± 14 |
+| One market maker instead of four | 1,104 ± 11 | 1,054 ± 15 | -873 ± 14 | 138 ± 10 | 50 ± 12 |
+| Old orders picked off at once | -20 ± 4 | -46 ± 18 | -522 ± 16 | 32 ± 4 | -52 ± 6 |
 
-**It learned this market, not trading in general.** Its lead holds with more volatility and more news, which change how far the price moves but not how it gets there.
+**It learned this market, not trading in general.** Where the price wanders twice as far, the regression makes more than it does, and with three times the news they are level. Where somebody picks off old orders at once, as in real markets, the book no longer gives away where the price is heading, and nobody makes more than $32 a game.
 
-With one market maker it has no real lead. In 26 of those 10,000 games it made $11,000 to $102,000, because the last buyer had left the book and its bid, meant to be a few ticks behind the best one, became a bid of one cent, which a market order then filled. Without those games it makes 1,328 ± 12, which is 15 ± 15 less than the forecast. That was a bug, found by this test and fixed since; duels now also refuse anyone's orders more than 5% from the last trade, as exchanges do. It can't have touched the first table, whose best game is worth $4,874, and in 2,160,000 looks at the book of the market it trained in, neither side was ever empty. The table above still shows what was measured.
+### What speed was worth
 
-And where somebody picks off old orders at once, as in real markets, it loses money. The book then no longer gives away where the price is heading, which is what it, the forecast, and the one-line rule all live on. Nobody makes more than a few dollars there.
+In the first version of the game, every move reached the market the moment its maker had looked. The AI was trained, its rivals tuned, and all of them tested for that too, in the same way on 10,000 other markets ([the results then](https://github.com/AdrianTrill/TradeMatch-Engine/blob/8309016/rl/README.md#the-final-test)):
+
+| | Moves arrive at once | Half a second later |
+| --- | ---: | ---: |
+| Hard | 2,142 ± 13 | 1,495 ± 12 |
+| Linear forecast | 1,738 ± 14 | 1,436 ± 14 |
+| One-line rule | 1,437 ± 13 | 819 ± 14 |
+| Hard's lead over the forecast | 404 ± 8 | 58 ± 9 |
+
+Most of the AI's lead was in acting sooner than anyone could, not in deciding better. The first version held both sides to one move a second and took that for fair, until this was measured.
 
 ## Limits
 
-- **It reacts at once, which nobody can.** Every move here reaches the market the moment its maker looks at it. If moves arrive half a second later, about what a person needs to see something and press a key, Hard makes $1,293 ± 38 a game instead of $2,139 ± 40, and if they arrive a second later, $701 ± 39 (on 1,000 of the progress markets). By then the linear forecast, which changes its mind less often, does better than Hard. Nothing was trained or tuned for such a delay, so this says what speed is worth to them as they are, not which would decide better without it.
-- **The edge is this simulator's**, as the last row shows. The duel keeps the market without anyone picking off old orders because a game in the other one would be luck.
-- **There are no fees.** At 0.3 cents a share, for example, the AI's trading would cost it about $200 a game, and the forecast's about $54.
-- **The strongest rival is simple.** A better forecast, such as a small network trained on the same numbers, might close part of the gap.
-- **People haven't played it yet.** The stand-ins that the levels were picked with are guesses.
+- **Its lead is small, and it is this simulator's**, as the tables show. The duel keeps the market without anyone picking off old orders because a game in the other one would be luck.
+- **There are no fees.** At 0.3 cents a share, for example, the AI's trading would cost it about $96 a game and the forecast's about $45, which would take most of its lead.
+- **The strongest rival is simple.** A network of the AI's size that was trained only to predict the price, and traded by a rule as the forecast is, made no more than the regression. But that was tried once, in passing.
+- **Half a second is a guess** at how long a person takes. Someone quicker meets a slower AI than they are, and the other way around.
+- **People have hardly played it yet.** The habits that the levels were chosen with are guesses too.

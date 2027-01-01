@@ -84,6 +84,23 @@ PEOPLE = {
 }
 
 
+def trend_goes_on(seeds) -> tuple[float, float]:
+    """How often a price that has moved for five seconds goes on the same way, and how often it turns back.
+
+    That is over the five seconds from when somebody could have acted on it.
+    """
+    batch, middles = tm.DuelBatch(len(seeds)), []
+    batch.reset(seeds)
+    while not batch.finished:
+        middles.append(batch.observations["mids"][:, tm.Seat.AI, 0].copy())
+        batch.step()
+    middles = np.stack(middles)
+    before, after = middles[5:-6] - middles[:-11], middles[11:] - middles[6:-5]
+    moved = np.abs(before) >= 2
+    same_way = np.sign(before[moved]) * after[moved]
+    return (same_way > 0).mean(), (same_way < 0).mean()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("folder", type=Path, nargs="?")
@@ -105,6 +122,8 @@ def main() -> None:
             theirs, own = evaluate.play_both(ai, person, seeds)
             wins.append((own > theirs).mean())
         print(f"{name:37}{evaluate.play(person, seeds).mean():>12,.0f}" + "".join(f"{win:>10.0%}" for win in wins), flush=True)
+    on, back = trend_goes_on(seeds[:1_000])
+    print(f"\nA price that has moved for five seconds goes on the same way {on:.0%} of the time, and turns back {back:.0%}.")
 
 
 if __name__ == "__main__":

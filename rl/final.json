@@ -1,0 +1,549 @@
+{
+  "games": 10000,
+  "first_seed": 910000000,
+  "markets": {
+    "the market it trained in": {
+      "made": {
+        "Easy": {
+          "mean": -258.06,
+          "margin": 17.84
+        },
+        "Medium": {
+          "mean": 482.42,
+          "margin": 14.11
+        },
+        "Hard": {
+          "mean": 1494.58,
+          "margin": 11.67
+        },
+        "Nothing": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "SimpleMaker": {
+          "mean": -0.84,
+          "margin": 0.37
+        },
+        "AvellanedaStoikov": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "OneLineRule": {
+          "mean": 818.65,
+          "margin": 13.63
+        },
+        "LinearForecast": {
+          "mean": 1436.14,
+          "margin": 13.99
+        }
+      },
+      "ahead": {
+        "Easy": {
+          "Nothing": {
+            "mean": -258.06,
+            "margin": 17.84
+          },
+          "SimpleMaker": {
+            "mean": -257.21,
+            "margin": 17.85
+          },
+          "AvellanedaStoikov": {
+            "mean": -258.06,
+            "margin": 17.84
+          },
+          "OneLineRule": {
+            "mean": -1076.7,
+            "margin": 22.56
+          },
+          "LinearForecast": {
+            "mean": -1694.19,
+            "margin": 22.41
+          }
+        },
+        "Medium": {
+          "Nothing": {
+            "mean": 482.42,
+            "margin": 14.11
+          },
+          "SimpleMaker": {
+            "mean": 483.26,
+            "margin": 14.15
+          },
+          "AvellanedaStoikov": {
+            "mean": 482.42,
+            "margin": 14.11
+          },
+          "OneLineRule": {
+            "mean": -336.22,
+            "margin": 16.23
+          },
+          "LinearForecast": {
+            "mean": -953.71,
+            "margin": 15.02
+          }
+        },
+        "Hard": {
+          "Nothing": {
+            "mean": 1494.58,
+            "margin": 11.67
+          },
+          "SimpleMaker": {
+            "mean": 1495.42,
+            "margin": 11.71
+          },
+          "AvellanedaStoikov": {
+            "mean": 1494.58,
+            "margin": 11.67
+          },
+          "OneLineRule": {
+            "mean": 675.93,
+            "margin": 10.36
+          },
+          "LinearForecast": {
+            "mean": 58.44,
+            "margin": 8.58
+          }
+        }
+      }
+    },
+    "twice the volatility": {
+      "made": {
+        "Easy": {
+          "mean": -1235.53,
+          "margin": 22.38
+        },
+        "Medium": {
+          "mean": 240.79,
+          "margin": 20.16
+        },
+        "Hard": {
+          "mean": 1259.63,
+          "margin": 14.61
+        },
+        "Nothing": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "SimpleMaker": {
+          "mean": -1.11,
+          "margin": 0.61
+        },
+        "AvellanedaStoikov": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "OneLineRule": {
+          "mean": 974.62,
+          "margin": 18.16
+        },
+        "LinearForecast": {
+          "mean": 1424.89,
+          "margin": 19.61
+        }
+      },
+      "ahead": {
+        "Easy": {
+          "Nothing": {
+            "mean": -1235.53,
+            "margin": 22.38
+          },
+          "SimpleMaker": {
+            "mean": -1234.42,
+            "margin": 22.37
+          },
+          "AvellanedaStoikov": {
+            "mean": -1235.53,
+            "margin": 22.38
+          },
+          "OneLineRule": {
+            "mean": -2210.15,
+            "margin": 28.75
+          },
+          "LinearForecast": {
+            "mean": -2660.43,
+            "margin": 29.46
+          }
+        },
+        "Medium": {
+          "Nothing": {
+            "mean": 240.79,
+            "margin": 20.16
+          },
+          "SimpleMaker": {
+            "mean": 241.89,
+            "margin": 20.22
+          },
+          "AvellanedaStoikov": {
+            "mean": 240.79,
+            "margin": 20.16
+          },
+          "OneLineRule": {
+            "mean": -733.84,
+            "margin": 25.09
+          },
+          "LinearForecast": {
+            "mean": -1184.11,
+            "margin": 24.48
+          }
+        },
+        "Hard": {
+          "Nothing": {
+            "mean": 1259.63,
+            "margin": 14.61
+          },
+          "SimpleMaker": {
+            "mean": 1260.74,
+            "margin": 14.65
+          },
+          "AvellanedaStoikov": {
+            "mean": 1259.63,
+            "margin": 14.61
+          },
+          "OneLineRule": {
+            "mean": 285.0,
+            "margin": 15.14
+          },
+          "LinearForecast": {
+            "mean": -165.27,
+            "margin": 15.51
+          }
+        }
+      }
+    },
+    "three times the news": {
+      "made": {
+        "Easy": {
+          "mean": -889.44,
+          "margin": 28.24
+        },
+        "Medium": {
+          "mean": 971.87,
+          "margin": 22.62
+        },
+        "Hard": {
+          "mean": 2699.56,
+          "margin": 17.88
+        },
+        "Nothing": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "SimpleMaker": {
+          "mean": -6.4,
+          "margin": 1.59
+        },
+        "AvellanedaStoikov": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "OneLineRule": {
+          "mean": 1829.02,
+          "margin": 21.35
+        },
+        "LinearForecast": {
+          "mean": 2711.78,
+          "margin": 21.88
+        }
+      },
+      "ahead": {
+        "Easy": {
+          "Nothing": {
+            "mean": -889.44,
+            "margin": 28.24
+          },
+          "SimpleMaker": {
+            "mean": -883.04,
+            "margin": 28.27
+          },
+          "AvellanedaStoikov": {
+            "mean": -889.44,
+            "margin": 28.24
+          },
+          "OneLineRule": {
+            "mean": -2718.47,
+            "margin": 35.23
+          },
+          "LinearForecast": {
+            "mean": -3601.23,
+            "margin": 35.1
+          }
+        },
+        "Medium": {
+          "Nothing": {
+            "mean": 971.87,
+            "margin": 22.62
+          },
+          "SimpleMaker": {
+            "mean": 978.28,
+            "margin": 22.91
+          },
+          "AvellanedaStoikov": {
+            "mean": 971.87,
+            "margin": 22.62
+          },
+          "OneLineRule": {
+            "mean": -857.15,
+            "margin": 26.92
+          },
+          "LinearForecast": {
+            "mean": -1739.91,
+            "margin": 25.45
+          }
+        },
+        "Hard": {
+          "Nothing": {
+            "mean": 2699.56,
+            "margin": 17.88
+          },
+          "SimpleMaker": {
+            "mean": 2705.97,
+            "margin": 18.05
+          },
+          "AvellanedaStoikov": {
+            "mean": 2699.56,
+            "margin": 17.88
+          },
+          "OneLineRule": {
+            "mean": 870.54,
+            "margin": 16.72
+          },
+          "LinearForecast": {
+            "mean": -12.22,
+            "margin": 14.35
+          }
+        }
+      }
+    },
+    "one market maker instead of four": {
+      "made": {
+        "Easy": {
+          "mean": 26.96,
+          "margin": 16.69
+        },
+        "Medium": {
+          "mean": 36.59,
+          "margin": 15.04
+        },
+        "Hard": {
+          "mean": 1104.38,
+          "margin": 10.88
+        },
+        "Nothing": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "SimpleMaker": {
+          "mean": 9.84,
+          "margin": 1.08
+        },
+        "AvellanedaStoikov": {
+          "mean": 138.48,
+          "margin": 9.82
+        },
+        "OneLineRule": {
+          "mean": -872.98,
+          "margin": 13.85
+        },
+        "LinearForecast": {
+          "mean": 1054.28,
+          "margin": 14.61
+        }
+      },
+      "ahead": {
+        "Easy": {
+          "Nothing": {
+            "mean": 26.96,
+            "margin": 16.69
+          },
+          "SimpleMaker": {
+            "mean": 17.12,
+            "margin": 16.65
+          },
+          "AvellanedaStoikov": {
+            "mean": -111.51,
+            "margin": 19.12
+          },
+          "OneLineRule": {
+            "mean": 899.95,
+            "margin": 23.04
+          },
+          "LinearForecast": {
+            "mean": -1027.31,
+            "margin": 21.7
+          }
+        },
+        "Medium": {
+          "Nothing": {
+            "mean": 36.59,
+            "margin": 15.04
+          },
+          "SimpleMaker": {
+            "mean": 26.74,
+            "margin": 15.14
+          },
+          "AvellanedaStoikov": {
+            "mean": -101.89,
+            "margin": 17.88
+          },
+          "OneLineRule": {
+            "mean": 909.57,
+            "margin": 19.99
+          },
+          "LinearForecast": {
+            "mean": -1017.69,
+            "margin": 18.14
+          }
+        },
+        "Hard": {
+          "Nothing": {
+            "mean": 1104.38,
+            "margin": 10.88
+          },
+          "SimpleMaker": {
+            "mean": 1094.54,
+            "margin": 10.89
+          },
+          "AvellanedaStoikov": {
+            "mean": 965.91,
+            "margin": 14.66
+          },
+          "OneLineRule": {
+            "mean": 1977.37,
+            "margin": 17.49
+          },
+          "LinearForecast": {
+            "mean": 50.11,
+            "margin": 12.13
+          }
+        }
+      }
+    },
+    "old orders picked off at once": {
+      "made": {
+        "Easy": {
+          "mean": -202.99,
+          "margin": 16.88
+        },
+        "Medium": {
+          "mean": -261.54,
+          "margin": 17.05
+        },
+        "Hard": {
+          "mean": -19.95,
+          "margin": 4.0
+        },
+        "Nothing": {
+          "mean": 0.0,
+          "margin": 0.0
+        },
+        "SimpleMaker": {
+          "mean": -0.56,
+          "margin": 0.55
+        },
+        "AvellanedaStoikov": {
+          "mean": 31.82,
+          "margin": 3.97
+        },
+        "OneLineRule": {
+          "mean": -522.11,
+          "margin": 15.66
+        },
+        "LinearForecast": {
+          "mean": -46.24,
+          "margin": 18.23
+        }
+      },
+      "ahead": {
+        "Easy": {
+          "Nothing": {
+            "mean": -202.99,
+            "margin": 16.88
+          },
+          "SimpleMaker": {
+            "mean": -202.43,
+            "margin": 16.88
+          },
+          "AvellanedaStoikov": {
+            "mean": -234.81,
+            "margin": 17.33
+          },
+          "OneLineRule": {
+            "mean": 319.12,
+            "margin": 22.78
+          },
+          "LinearForecast": {
+            "mean": -156.76,
+            "margin": 27.58
+          }
+        },
+        "Medium": {
+          "Nothing": {
+            "mean": -261.54,
+            "margin": 17.05
+          },
+          "SimpleMaker": {
+            "mean": -260.98,
+            "margin": 17.1
+          },
+          "AvellanedaStoikov": {
+            "mean": -293.36,
+            "margin": 17.52
+          },
+          "OneLineRule": {
+            "mean": 260.57,
+            "margin": 23.07
+          },
+          "LinearForecast": {
+            "mean": -215.31,
+            "margin": 18.97
+          }
+        },
+        "Hard": {
+          "Nothing": {
+            "mean": -19.95,
+            "margin": 4.0
+          },
+          "SimpleMaker": {
+            "mean": -19.38,
+            "margin": 4.03
+          },
+          "AvellanedaStoikov": {
+            "mean": -51.77,
+            "margin": 5.63
+          },
+          "OneLineRule": {
+            "mean": 502.17,
+            "margin": 15.79
+          },
+          "LinearForecast": {
+            "mean": 26.29,
+            "margin": 18.42
+          }
+        }
+      }
+    }
+  },
+  "wins": {
+    "Easy": {
+      "Nothing": 0.3877,
+      "SimpleMaker": 0.3884,
+      "AvellanedaStoikov": 0.3852,
+      "OneLineRule": 0.1633,
+      "LinearForecast": 0.0444
+    },
+    "Medium": {
+      "Nothing": 0.7496,
+      "SimpleMaker": 0.7489,
+      "AvellanedaStoikov": 0.748,
+      "OneLineRule": 0.3378,
+      "LinearForecast": 0.0857
+    },
+    "Hard": {
+      "Nothing": 0.9985,
+      "SimpleMaker": 0.9985,
+      "AvellanedaStoikov": 0.9985,
+      "OneLineRule": 0.9114,
+      "LinearForecast": 0.5581
+    }
+  }
+}
