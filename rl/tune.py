@@ -21,7 +21,7 @@ import strategies
 
 RESULTS = Path(__file__).with_name("tuned.json")
 ROUNDS = ((768, 100), (192, 400), (48, 1_600), (12, 6_400))  # settings, and the markets each plays
-AHEAD = (1, 2, 3, 5, 8)  # seconds, for the forecast
+AHEAD = (1, 2, 3, 5, 8, 13)  # seconds, for the forecast
 FITTED = evaluate.TRAINING[-2_000:]  # the markets the forecast's weights are fitted on, which the AI never reaches
 
 STRATEGIES = (strategies.SimpleMaker, strategies.AvellanedaStoikov, strategies.OneLineRule, strategies.LinearForecast)
@@ -57,12 +57,12 @@ def spaces(rng: np.random.Generator) -> dict[type, Callable[[int], Settings]]:
         },
         strategies.OneLineRule: lambda n: {
             "threshold": rng.uniform(0, 1, n),
-            "through": pick((0, 1, 2, 5), n),
+            "through": pick((0, 1, 2, 5, 10), n),
             "size": pick(large, n),
         },
         strategies.LinearForecast: lambda n: {
             "threshold": rng.uniform(0, 6, n),
-            "through": pick((0, 1, 2, 5), n),
+            "through": pick((0, 1, 2, 5, 10), n),
             "size": pick(large, n),
             "weights": pick(forecasts(), n),
         },

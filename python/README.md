@@ -96,6 +96,9 @@ value. A move, of which each side makes at most one a second, holds, quotes a bi
 quantity at a price or better. Quotes never take, and every order is cut to fit the position limit and brought within 5%
 of the last trade's price. Results depend only on the seeds and the moves, not on the number of threads.
 
+A move reaches the market half a second after it was made, since a person's would too. `DuelBatch(1_024, reaction_ms=0)`
+plays without that delay.
+
 The AI that visitors duel against is there too, at three levels, run by the engine as the game runs it:
 
 ```python

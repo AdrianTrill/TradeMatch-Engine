@@ -13,8 +13,8 @@
 
 namespace tradematch {
 
-// A duel between a person and the AI. The AI moves as each second begins, and the person whenever they like, with
-// orders that trade at once or rest at a price.
+// A duel between a person and the AI. The AI looks at the market as each second begins, and its move arrives half a
+// second later; the person orders whenever they like, at once or to rest at a price.
 //
 // Everything the person does is written down. Doing the same again, on the same market and against the same level,
 // gives the same game to the cent on every platform, so nobody needs to be believed about their score: it can be worked

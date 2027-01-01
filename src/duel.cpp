@@ -13,6 +13,7 @@ namespace {
 constexpr Timestamp kSecond = 1'000'000'000;
 constexpr std::size_t kSymbol = 0;  // the duel's market has one
 constexpr std::array kSides = {Side::Buy, Side::Sell};
+constexpr std::array kSeats = {Seat::Player, Seat::Ai};
 
 constexpr std::size_t index_of(Seat seat) noexcept {
     return static_cast<std::size_t>(seat);
@@ -30,6 +31,9 @@ SimulationConfig market_of(const DuelConfig& config) {
     if (market.step <= 0 || kSecond % market.step != 0 || !whole_seconds(market.opening_auction) ||
         !whole_seconds(config.warmup) || !whole_seconds(config.duration)) {
         throw std::invalid_argument("a duel runs in whole seconds, each a whole number of steps");
+    }
+    if (config.reaction < 0 || config.reaction > kSecond || config.reaction % market.step != 0) {
+        throw std::invalid_argument("a move reaches a duel's market within a second, after a whole number of steps");
     }
     if (config.position_limit <= 0 || std::cmp_greater(config.position_limit, std::numeric_limits<Quantity>::max())) {
         throw std::invalid_argument("a duel's position limit must be at least one share, and fit an order");
@@ -104,6 +108,7 @@ DuelObservation make_observation(const DepthBook& depth,
 
 Duel::Duel(const DuelConfig& config, JournalWriter* journal, DuelListener* listener)
     : position_limit_(config.position_limit),
+      reaction_(config.reaction),
       listener_(listener),
       market_(market_of(config), journal),
       bell_(config.market.opening_auction + config.warmup + config.duration) {
@@ -129,6 +134,7 @@ void Duel::step() {
     if (was_open && !open()) {
         ring_the_bell();
     }
+    receive_moves();
     if (open() && market_.now() % kSecond == 0) {
         history_.end_second(market_.feed().top_of_book(market_.symbol(kSymbol)));
     }
@@ -145,13 +151,15 @@ Timestamp Duel::time_left() const noexcept {
     return std::max<Timestamp>(0, bell_ - market_.now());
 }
 
-// Takes both seats' orders out of the market. The closing auction has begun, but nobody has traded in it yet.
+// Takes both seats' orders out of the market, and forgets moves that haven't reached it. The closing auction has begun,
+// but nobody has traded in it yet.
 void Duel::ring_the_bell() {
     for (const Order& order : std::exchange(orders_, {})) {
         market_.cancel(kSymbol, order.id);  // some have filled already, which this leaves alone
     }
     for (Holdings& holdings : holdings_) {
         holdings.quotes = {};
+        holdings.sent.reset();
     }
 }
 
@@ -277,20 +285,35 @@ bool Duel::move(Seat seat, const DuelMove& move) {
         return false;
     }
     holdings.next_move = market_.now() + kSecond;
-    switch (move.kind) {
-        case DuelMove::Kind::Hold:
-            break;
-        case DuelMove::Kind::Quote:
-            quote(seat, move);
-            break;
-        case DuelMove::Kind::Buy:
-            take(seat, Side::Buy, move.bid_price, move.bid_quantity);
-            break;
-        case DuelMove::Kind::Sell:
-            take(seat, Side::Sell, move.ask_price, move.ask_quantity);
-            break;
-    }
+    holdings.sent = move;
+    holdings.arrival = market_.now() + reaction_;
+    receive_moves();  // this one, if it takes no time
     return true;
+}
+
+// Makes the moves that reach the market now, the player's first.
+void Duel::receive_moves() {
+    for (const Seat seat : kSeats) {
+        Holdings& holdings = holdings_[index_of(seat)];
+        if (!holdings.sent || market_.now() < holdings.arrival) {
+            continue;
+        }
+        const DuelMove move = *holdings.sent;
+        holdings.sent.reset();
+        switch (move.kind) {
+            case DuelMove::Kind::Hold:
+                break;
+            case DuelMove::Kind::Quote:
+                quote(seat, move);
+                break;
+            case DuelMove::Kind::Buy:
+                take(seat, Side::Buy, move.bid_price, move.bid_quantity);
+                break;
+            case DuelMove::Kind::Sell:
+                take(seat, Side::Sell, move.ask_price, move.ask_quantity);
+                break;
+        }
+    }
 }
 
 std::optional<RestingOrderView> Duel::resting_quote(Seat seat, Side side) const {

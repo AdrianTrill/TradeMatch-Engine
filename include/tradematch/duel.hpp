@@ -131,6 +131,9 @@ struct DuelConfig {
     Timestamp duration{180'000'000'000};  // from the start to the bell
     std::int64_t cash{10'000'000};        // cents each side starts with
     std::int64_t position_limit{1'000};   // shares either side may be long or short
+    // How long a program's move takes to reach the market, a second at most: about what a person needs to see something
+    // and press a key. Without it a program would win by being first, whatever it decided.
+    Timestamp reaction{500'000'000};
 };
 
 // A game between two sides who trade one simulated market, starting with the same cash and position limit. When the
@@ -138,9 +141,9 @@ struct DuelConfig {
 // price that values both positions, so neither can push it.
 //
 // Orders reach the market in two ways. A person sends them by hand, with submit(), cancel(), and replace(). A program
-// makes moves, at most one a second. An order that could take a seat past its limit, if it and all of the seat's open
-// orders filled, is refused, and so is one priced more than 5% away from the last trade. A move's orders are cut to fit
-// both.
+// makes moves, at most one a second, and each arrives half a second after it was made, for a person's hand takes time
+// too. An order that could take a seat past its limit, if it and all of the seat's open orders filled, is refused, and
+// so is one priced more than 5% away from the last trade. A move's orders are cut to fit both.
 //
 // A game depends only on its configuration and on what the seats send and when, so replaying their orders replays it
 // exactly, on every platform. Everyone who plays a seed meets the same market (RandomStreams::Separate).
@@ -177,8 +180,8 @@ public:
     CancelResult cancel(Seat seat, OrderId order_id);
     ReplaceResult replace(Seat seat, OrderRequest replacement);
 
-    // Makes a seat's move for this second. Returns false, and does nothing, after the bell or within a second of the
-    // seat's last move.
+    // Sends a seat's move for this second, which the market gets after the reaction time, or never if the bell rings
+    // first. Returns false, and does nothing, after the bell or within a second of the seat's last move.
     bool move(Seat seat, const DuelMove& move);
 
     DuelObservation observe(Seat seat) const;
@@ -218,11 +221,14 @@ private:
         std::int64_t position{};
         std::array<OrderId, 2> quotes{};  // the bid and the ask of the last Quote, or 0
         Timestamp next_move{};
+        std::optional<DuelMove> sent;  // the last move, while it is on its way
+        Timestamp arrival{};
     };
 
     void on_order_events(SymbolId symbol, std::span<const OrderEvent> events, std::span<const Trade> trades) override;
     std::optional<Seat> fill(OrderId order_id, Side side, const Trade& trade);
 
+    void receive_moves();
     void quote(Seat seat, const DuelMove& move);
     void take(Seat seat, Side side, std::int64_t price, std::int64_t quantity);
     SubmitResult send(Seat seat, OrderRequest order);
@@ -237,6 +243,7 @@ private:
     Price within_reach(std::int64_t price) const;
 
     std::int64_t position_limit_;
+    Timestamp reaction_;
     DuelListener* listener_;
     MarketSimulator market_;
     Timestamp bell_;

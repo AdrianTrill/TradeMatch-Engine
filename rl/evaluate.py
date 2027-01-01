@@ -10,7 +10,8 @@ import tradematch as tm
 TRAINING = range(0, 500_000_000)  # the AI learns on these, and each is played once
 TUNING = range(500_000_000, 500_010_000)  # every strategy's settings are chosen on these, the AI's included
 PROGRESS = range(600_000_000, 600_010_000)  # reports while the work goes on
-FINAL_TEST = range(900_000_000, 900_010_000)  # played once, when everything is settled
+SPENT = range(900_000_000, 900_010_000)  # the final test of an earlier game, in which moves arrived at once
+FINAL_TEST = range(910_000_000, 910_010_000)  # played once, when everything is settled
 
 START = 10_000_000  # the cents each side starts with
 AT_ONCE = 1_000  # games, whose order books take about 0.7 GB: a laptop may have other things to do

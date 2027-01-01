@@ -73,6 +73,12 @@ DuelConfig game(std::uint64_t seed, int seconds = 180) {
     return config;
 }
 
+// The same game, with moves that arrive at once, to see what each does.
+DuelConfig at_once(DuelConfig config) {
+    config.reaction = 0;
+    return config;
+}
+
 const tradematch::OrderBook& book_of(const Duel& duel) {
     return duel.market().engine().book(duel.market().symbol(0));
 }
@@ -194,7 +200,7 @@ private:
 };
 
 void test_both_sides_start_level_and_trade_until_the_bell() {
-    Duel duel(game(5, 20));
+    Duel duel(at_once(game(5, 20)));
     expect(duel.open() && !duel.finished() && duel.time_left() == 20 * kSecond, "A duel starts with its time ahead.");
     for (const Seat seat : kSeats) {
         expect(duel.account(seat) == DuelAccount{10'000'000, 0, 0, 0, 0, 0} && duel.value(seat) == 10'000'000.0,
@@ -289,8 +295,49 @@ void test_a_seat_moves_once_a_second() {
     expect(duel.move(Seat::Ai, DuelMove{}), "A second later, the next move should count.");
 }
 
+void test_a_move_arrives_after_the_reaction_time() {
+    Duel duel(game(9, 3));
+    const Price any_price = duel.observe(Seat::Ai).ask_prices[9] + 50;
+    const DuelMove buy{DuelMove::Kind::Buy, any_price, 200, 0, 0};
+    const auto arrives_after = [&duel](std::int64_t shares) {
+        int steps = 0;
+        for (; duel.open() && duel.account(Seat::Ai).position != shares; ++steps) {
+            duel.step();
+        }
+        return steps;
+    };
+    duel.move(Seat::Ai, buy);
+    expect(arrives_after(200) == 50, "A move should reach the market half a second after it was made.");
+
+    // A person's own hand is slow enough, so their orders count at once.
+    const auto by_hand = duel.submit(Seat::Player, OrderRequest{0, Side::Buy, OrderType::Market, 100, 0});
+    expect(by_hand.filled_quantity == 100 && duel.account(Seat::Player).position == 100, "An order should trade now.");
+
+    // What hasn't arrived by the bell never does, even once the closing price is known.
+    while (duel.time_left() > kSecond / 4) {
+        duel.step();
+    }
+    expect(duel.move(Seat::Ai, buy) && arrives_after(400) == 25, "The bell should come before the move does.");
+    duel.run_second();
+    expect(duel.finished() && duel.account(Seat::Ai).position == 200, "A move that came too late should be lost.");
+
+    // It may take up to a second, in which case each one arrives as the next is made.
+    DuelConfig slow = game(9, 3);
+    slow.reaction = kSecond;
+    Duel late(slow);
+    for (int second = 0; second < 2; ++second) {
+        expect(late.account(Seat::Ai).position == std::int64_t{200} * second && late.move(Seat::Ai, buy),
+               "It should be a move late.");
+        late.run_second();
+    }
+    for (const tradematch::Timestamp reaction : {-slow.market.step, kSecond + slow.market.step, slow.market.step / 2}) {
+        slow.reaction = reaction;
+        expect(throws<std::invalid_argument>([&slow] { const Duel none(slow); }), "No move takes this long.");
+    }
+}
+
 void test_quotes_rest_where_they_are_asked_to() {
-    Duel duel(game(8, 60));
+    Duel duel(at_once(game(8, 60)));
     DuelObservation seen = duel.observe(Seat::Ai);
     const Price bid = seen.bid_prices[0] - 60;
     const Price ask = seen.ask_prices[0] + 60;
@@ -334,7 +381,7 @@ void test_quotes_rest_where_they_are_asked_to() {
 }
 
 void test_seats_reach_only_their_own_orders() {
-    Duel duel(game(9, 10));
+    Duel duel(at_once(game(9, 10)));
     const DuelObservation seen = duel.observe(Seat::Ai);
     const Price price = seen.bid_prices[9] - 40;
     duel.move(Seat::Ai, DuelMove{DuelMove::Kind::Quote, price, 100, 0, 0});
@@ -374,7 +421,7 @@ void test_open_orders_count_toward_the_limit() {
 }
 
 void test_prices_stay_near_the_last_trade() {
-    Duel duel(game(11, 10));
+    Duel duel(at_once(game(11, 10)));
     const Price last = duel.market().feed().last_price(duel.market().symbol(0)).value_or(0);
     const Price low = last - (last / 20);
     const Price high = last + (last / 20);
@@ -554,7 +601,7 @@ void test_a_game_replays_on_every_platform() {
     const auto result = play();
     expect(result == play(), "The same moves should play the same game.");
     // The score check replays a visitor's game on another machine, so every platform in CI must reproduce this one.
-    expect(result == std::array<std::uint64_t, 3>{9'995'100U, 9'963'900U, 0x31D1AACCCEBEE983U},
+    expect(result == std::array<std::uint64_t, 3>{10'009'700U, 9'973'200U, 0x157005753A48ACBCU},
            "The game should end as it does everywhere, but ended with " + std::to_string(result[0]) + ", " +
                std::to_string(result[1]) + ", and the state " + std::to_string(result[2]) + ".");
 }
@@ -816,7 +863,7 @@ void test_the_ai_plays_the_same_everywhere() {
     const std::array<std::uint64_t, 3> played{fingerprint_of(Easy, 77),
                                               fingerprint_of(Medium, 77),
                                               fingerprint_of(Hard, 77)};
-    expect(played == std::array<std::uint64_t, 3>{0xBE8D686E0B063E03U, 0xE4B18799ECED0EC0U, 0x18EA4E50AADADE46U},
+    expect(played == std::array<std::uint64_t, 3>{0xC88E4B959FD47495U, 0x8C8F314901E40CBBU, 0x6A530E8441086E87U},
            "The AI should play as it does everywhere, but its games have the fingerprints " +
                std::to_string(played[0]) + ", " + std::to_string(played[1]) + ", and " + std::to_string(played[2]) +
                ".");
@@ -966,6 +1013,7 @@ int run_all_tests() {
         {"both_sides_start_level_and_trade_until_the_bell", test_both_sides_start_level_and_trade_until_the_bell},
         {"history_keeps_the_last_seconds", test_history_keeps_the_last_seconds},
         {"a_seat_moves_once_a_second", test_a_seat_moves_once_a_second},
+        {"a_move_arrives_after_the_reaction_time", test_a_move_arrives_after_the_reaction_time},
         {"quotes_rest_where_they_are_asked_to", test_quotes_rest_where_they_are_asked_to},
         {"seats_reach_only_their_own_orders", test_seats_reach_only_their_own_orders},
         {"open_orders_count_toward_the_limit", test_open_orders_count_toward_the_limit},

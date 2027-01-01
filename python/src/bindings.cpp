@@ -471,6 +471,7 @@ std::unique_ptr<Duels> make_duels(std::size_t games,
                                   std::int64_t warmup_seconds,
                                   std::int64_t cash,
                                   std::int64_t position_limit,
+                                  std::int64_t reaction_ms,
                                   std::size_t market_makers,
                                   std::size_t noise_traders,
                                   std::size_t momentum_traders,
@@ -487,6 +488,7 @@ std::unique_ptr<Duels> make_duels(std::size_t games,
     config.warmup = warmup_seconds * 1'000'000'000;
     config.cash = cash;
     config.position_limit = position_limit;
+    config.reaction = std::clamp<std::int64_t>(reaction_ms, -1, 1'001) * 1'000'000;
     config.market.market_makers = market_makers;
     config.market.noise_traders = noise_traders;
     config.market.momentum_traders = momentum_traders;
@@ -1266,6 +1268,7 @@ PYBIND11_MODULE(_tradematch, module) {
              py::arg("warmup_seconds") = 10,
              py::arg("cash") = 10'000'000,
              py::arg("position_limit") = 1'000,
+             py::arg("reaction_ms") = 500,
              py::arg("market_makers") = 4,
              py::arg("noise_traders") = 16,
              py::arg("momentum_traders") = 3,
@@ -1279,8 +1282,8 @@ PYBIND11_MODULE(_tradematch, module) {
              "Starts every game anew, each on the market of its seed, and clears the moves.")
         .def("step",
              &Duels::step,
-             "Makes every seat's move, then runs every market for a second. After the last second the games are "
-             "finished, and the values are at the closing price.")
+             "Sends every seat's move, which its market gets after the reaction time, and runs every market for a "
+             "second. After the last second the games are finished, and the values are at the closing price.")
         .def_property_readonly(
             "moves",
             [](const py::object& self) { return view_of(self, self.cast<Duels&>().batch().moves().data(), true); },

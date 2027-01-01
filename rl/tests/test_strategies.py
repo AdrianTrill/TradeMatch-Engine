@@ -76,7 +76,7 @@ def test_doing_nothing_makes_nothing_and_leaves_the_market_alone():
 
 
 def test_no_market_has_two_uses():
-    ranges = [evaluate.TRAINING, evaluate.TUNING, evaluate.PROGRESS, evaluate.FINAL_TEST]
+    ranges = [evaluate.TRAINING, evaluate.TUNING, evaluate.PROGRESS, evaluate.SPENT, evaluate.FINAL_TEST]
     assert all(before.stop <= after.start for before, after in zip(ranges, ranges[1:]))
 
 
