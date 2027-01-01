@@ -26,7 +26,7 @@ Prices are represented as integer ticks rather than floating-point values. In th
 | | |
 | --- | --- |
 | **[Matching core](#matching-rules)** | Price-time priority with stops, icebergs, post-only orders, IOC, FOK, and DAY orders, self-trade prevention, and call auctions. No heap allocations per request: about 50 million operations a second, 19 ns on average, and 209 ns at the 99.99th percentile on an Apple M4 ([details](#performance)) |
-| **[Browser playground](#try-it-in-your-browser)** | A trading terminal on the simulator, where you can trade against its agents or duel an AI trained to do it, and the command line, compiled to WebAssembly and [live on GitHub Pages](https://adriantrill.github.io/TradeMatch-Engine/) |
+| **[Browser playground](#try-it-in-your-browser)** | A trading terminal on the simulator, where you can trade against its agents or duel an AI trained to do it, once a day for a place on [a leaderboard](leaderboard/README.md) that works out every score itself, and the command line, compiled to WebAssembly and [live on GitHub Pages](https://adriantrill.github.io/TradeMatch-Engine/) |
 | **[NASDAQ ITCH 5.0](#nasdaq-itch-50)** | Publishes the books as NASDAQ's binary feed, and rebuilds books from NASDAQ's own files: a full day of NASDAQ BX, 29 million messages, in about two seconds, with no anomalies |
 | **[Python and market microstructure](#python-and-market-microstructure)** | pybind11 bindings for the book, the simulator, and ITCH replay, and a notebook that measures the simulator against a real day of NASDAQ data |
 | **[FIX 4.2 gateway](#fix-gateway)** | Order entry over TCP, with an interactive client and a latency benchmark that measures the loopback floor beneath each round trip |
@@ -39,7 +39,7 @@ Prices are represented as integer ticks rather than floating-point values. In th
 
 ## Try It in Your Browser
 
-The engine also compiles to WebAssembly. **[Open the playground](https://adriantrill.github.io/TradeMatch-Engine/)** to watch the market simulator trade live, with its order book, candles, depth, and trades drawn as it goes, or switch to the command line and send orders yourself, with the golden scenarios a click away. It all runs in the page, with no server: there the simulator, agents included, handles about 4 million requests a second on an Apple M4 (`web/check.mjs` measures it). `?seed=N` in the address picks the market, and the copy-link button shares a market at the moment you're watching (`?skip=S` fast-forwards by S simulated seconds; a first visit starts a minute in). The page comes in dark and light themes, and remembers the one you pick, and its address keeps the view, the stock, and the timeframe, so a reload or a link comes back to them. It follows Vercel's [Web Interface Guidelines](https://vercel.com/design/guidelines): everything on it works from the keyboard, and fits a phone. Press <kbd>?</kbd> for its shortcuts.
+The engine also compiles to WebAssembly. **[Open the playground](https://adriantrill.github.io/TradeMatch-Engine/)** to watch the market simulator trade live, with its order book, candles, depth, and trades drawn as it goes, or switch to the command line and send orders yourself, with the golden scenarios a click away. It all runs in the page, and only the duel's leaderboard has a server. The simulator, agents included, handles about 4 million requests a second there on an Apple M4 (`web/check.mjs` measures it). `?seed=N` in the address picks the market, and the copy-link button shares a market at the moment you're watching (`?skip=S` fast-forwards by S simulated seconds; a first visit starts a minute in). The page comes in dark and light themes, and remembers the one you pick, and its address keeps the view, the stock, and the timeframe, so a reload or a link comes back to them. It follows Vercel's [Web Interface Guidelines](https://vercel.com/design/guidelines): everything on it works from the keyboard, and fits a phone. Press <kbd>?</kbd> for its shortcuts.
 
 The chart works like a trading terminal's. Candles of 1 second to 1 minute sit on a time axis, where each day's opening and closing auctions and the close are shaded and every auction cross is marked with its volume. The hidden fair value the market makers quote around is drawn through them, with the day's VWAP. Pointing at a candle reads out its figures and what you traded in it, the wheel zooms, and dragging looks back in time; the buttons above the chart and the arrow keys do the same. Above the chart, every stock's ticker shows its day change and its last minute as a sparkline, and a timeline of the trading day counts down to the next phase. While a call auction collects orders, the page shows what its uncross would do at that moment: the price, the shares that would trade, and the imbalance left over, on the chart, in the order book, and in the depth chart, where the buyers' and sellers' curves cross at the uncross price. The order book tints its levels as they change, groups prices into coarser steps, and, on hover, reads out the shares, average price, and value of sweeping the book down to any level; the tape prints each auction's uncross as one trade, however many orders it filled.
 
@@ -52,21 +52,24 @@ The chart works like a trading terminal's. Candles of 1 second to 1 minute sit o
 </p>
 <p align="center"><em>A win against Hard, on market 31. The player here is a script that does what Easy's hint says, a second and a half late. It beats Easy in three games of four, and Hard in about one of eleven.</em></p>
 
+**Today's market** is the same three minutes for everyone, against Medium, and each player gets one game on it. Its result can go on [the leaderboard](leaderboard/README.md) under a nickname. The page never sends a score. It sends what the player did, and the server, an AWS Lambda function with a DynamoDB table, plays the game again in the same WebAssembly build and works out the score itself. That proves what the orders make, but [not that a person thought of them](leaderboard/README.md#what-it-cant-tell). Finished games are counted in the same way, so the page can say how many players have beaten each level.
+
 **The command line** is the engine's own interpreter, `tradematch_cli`, compiled to WebAssembly, and it keeps one session from command to command. Its examples are the golden scenarios: a click replays one as if typed, in a fresh session that stays open to explore. The output is colored by what each line says: order sides, fills, resting orders, rejects and their reasons, trades, and books split into bids and asks. While you type, the line below the prompt shows the command's syntax, and Tab completes commands, options, and the session's symbols.
 
 <p align="center">
   <img src="docs/assets/playground.png" width="857" alt="The playground in its light theme: one-second candles around the simulator's hidden fair value, with a visitor's average price and resting bid on the chart, the order book with depth bars, the order ticket, a cumulative depth chart, the visitor's position, the trade tape, and their P&L">
 </p>
 
-The [Playground workflow](.github/workflows/playground.yml) builds the page with Emscripten on every push. Before main is deployed to GitHub Pages, every golden scenario runs through the WebAssembly build under Node and must produce, byte for byte, the transcript the native command line produces, and the command line's coloring must give back every character of every transcript. A duel must keep from the page what a player may not know, and must come out the same when it is replayed from what the player did. Then the page itself runs in headless Chrome: it must start without a single console error, draw the order book, the tape, and both charts, respond to its controls, its keyboard shortcuts, and the arrow keys, trade against the agents, close a position with a press while the market runs, say what an incomplete order is missing, ask before leaving orders behind, come back to the same view from its address, play a duel through to a result that adds up and can be shared, keep that game's buttons on the screen of a small laptop and a phone, give a hint on Easy and only there, play an example on the command line and complete a command, switch to its light theme and back, and fit a phone's screen. The page is plain HTML, CSS, and JavaScript modules, with no framework and no build step.
+The [Playground workflow](.github/workflows/playground.yml) builds the page with Emscripten on every push. Before main is deployed to GitHub Pages, every golden scenario runs through the WebAssembly build under Node and must produce, byte for byte, the transcript the native command line produces, and the command line's coloring must give back every character of every transcript. A duel must keep from the page what a player may not know, and must come out the same when it is replayed from what the player did. The leaderboard's server must work out every score itself, keep its boards as it should, and refuse whatever can't have been a game, first with its table in memory and then packaged as AWS runs it, in Lambda's own runtime with the local version of DynamoDB. Then the page itself runs in headless Chrome: it must start without a single console error, draw the order book, the tape, and both charts, respond to its controls, its keyboard shortcuts, and the arrow keys, trade against the agents, close a position with a press while the market runs, say what an incomplete order is missing, ask before leaving orders behind, come back to the same view from its address, play a duel through to a result that adds up and can be shared, keep that game's buttons on the screen of a small laptop and a phone, give a hint on Easy and only there, play the day's market once and put the game on its board, keep working while the leaderboard can't be reached, play an example on the command line and complete a command, switch to its light theme and back, and fit a phone's screen. The page is plain HTML, CSS, and JavaScript modules, with no framework and no build step.
 
 ```bash
 # with the Emscripten SDK installed and activated (https://emscripten.org)
 emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build-wasm --target tradematch_site
-node web/check.mjs build-wasm/site tests/scenarios        # the golden scenarios, in WebAssembly
+cmake --build build-wasm --target tradematch_site tradematch_leaderboard
+node web/check.mjs build-wasm/site tests/scenarios             # the golden scenarios, in WebAssembly
+node leaderboard/check.mjs build-wasm/site                     # the leaderboard's server
 npm ci --prefix web && node web/ui-check.mjs build-wasm/site   # the page, in headless Chrome
-python3 -m http.server --directory build-wasm/site 8000   # then open http://localhost:8000
+node leaderboard/local.mjs build-wasm/site 8000                # then open http://127.0.0.1:8000
 ```
 
 ## Why It Is Interesting
@@ -108,6 +111,7 @@ This is the kind of systems problem that rewards precision more than size. A mat
 - An agent-based market simulator with full trading sessions, and a live terminal UI to watch it
 - Duels: two sides trading one simulated market under the same rules, and many such games at once, for training
 - Three minutes against a trained AI in the browser, at three levels, with a score that can be worked out again from what the player did
+- A market a day that is the same for everyone, and a leaderboard that replays each game to work out its score
 - A browser playground: the simulator and the command line compiled to WebAssembly, deployed to GitHub Pages
 - Python bindings for the book, the simulator, and ITCH replay, with a market microstructure notebook
 - Trading in the browser against the simulator's agents: an order ticket, orders on the chart that drag to a new price, and live P&L
@@ -419,6 +423,19 @@ Cancel is O(1): an index lookup, then unlinking the node from its level. Only wh
 │   ├── tune.py
 │   ├── tuned.json
 │   └── uv.lock
+├── leaderboard/
+│   ├── README.md
+│   ├── check-lambda.sh
+│   ├── check.mjs
+│   ├── engine.mjs
+│   ├── index.mjs
+│   ├── local.mjs
+│   ├── names.mjs
+│   ├── package.json
+│   ├── server.mjs
+│   ├── store.mjs
+│   └── terraform/
+│       └── *.tf
 └── web/
     ├── check.mjs
     ├── favicon.svg
@@ -640,7 +657,7 @@ A game depends only on its seed and on what the two sides send, so replaying the
 
 [rl/](rl/README.md) trains an AI to play them with reinforcement learning, and compares it with the Avellaneda-Stoikov formula and simpler strategies on the same markets. What it reads and the moves it can choose are defined once, in C++ ([include/tradematch/duel_policy.hpp](include/tradematch/duel_policy.hpp)), so its training and the game can't disagree about them. Its network runs in the engine too, on arithmetic that every platform rounds alike: the same position gets the same move natively, in the browser, and wherever a score is checked. It comes in three levels, `duel_ai(DuelLevel::Easy)`, `Medium`, and `Hard`, which are one training run's network early on, a little later, and at the end.
 
-`DuelGame` ([include/tradematch/duel_game.hpp](include/tradematch/duel_game.hpp)) is the game [the browser](#try-it-in-your-browser) plays: a person, who may act at any time, against the AI, which looks at the market as each second begins. It writes down everything the person does and when. Doing the same again gives the same game to the cent, so a score never has to be taken on trust: the market's seed, the level, and that list are enough to work it out.
+`DuelGame` ([include/tradematch/duel_game.hpp](include/tradematch/duel_game.hpp)) is the game [the browser](#try-it-in-your-browser) plays: a person, who may act at any time, against the AI, which looks at the market as each second begins. It writes down everything the person does and when. Doing the same again gives the same game to the cent, so [the leaderboard](leaderboard/README.md) never has to take a score on trust: the market's seed, the level, and that list are enough to work it out.
 
 On 10,000 markets that nothing was chosen by, Hard makes $1,495 ± 12 a game. The Avellaneda-Stoikov formula does best by not trading at all. The strongest of the others, a linear forecast of the price, makes $58 ± 9 less than Hard, and holds more than twice as many shares to do it. That lead belongs to the market Hard trained in: with twice the volatility, the forecast is $165 ± 16 ahead. And while moves still arrived at once it was $404, so most of it was speed ([all the results](rl/README.md#the-final-test)).
 
@@ -1177,7 +1194,7 @@ Every push runs three workflows:
 | CI | Coverage | Engine line coverage must stay at or above 95% (currently 97% of lines and 86% of branches); the HTML report is uploaded as an artifact and the summary appears on the run page |
 | Fuzz | Differential soak | 10 million random operations compared against the reference book |
 | Fuzz | libFuzzer | Four targets (order flow, journal and snapshot decoding, the FIX gateway, and ITCH) fuzzed under ASan + UBSan: 60 seconds per push and 20 minutes nightly. Each corpus is cached between runs, so coverage keeps growing |
-| Playground | WebAssembly build | The engine, simulator, duels, and command line built with Emscripten 7.0.0 and warnings as errors; every golden scenario checked under Node against its native transcript, and a duel replayed from its record; the page driven in headless Chrome on desktop and phone screens, through a whole duel; main deployed to GitHub Pages |
+| Playground | WebAssembly build | The engine, simulator, duels, and command line built with Emscripten 7.0.0 and warnings as errors; every golden scenario checked under Node against its native transcript, and a duel replayed from its record; the leaderboard's server on its own and in Lambda's runtime, and its Terraform files; the page driven in headless Chrome on desktop and phone screens, through whole duels; main deployed to GitHub Pages and AWS Lambda |
 
 ## Why This Project Matters
 

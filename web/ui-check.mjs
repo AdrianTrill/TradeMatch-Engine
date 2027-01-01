@@ -4,10 +4,14 @@
 //   npm ci --prefix web && node web/ui-check.mjs SITE_DIR [--screenshots DIR]
 //
 // Chrome comes from the CHROME_PATH environment variable, or else from the usual places it is installed.
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
+import { loadEngine } from '../leaderboard/engine.mjs';
+import { memoryStore, serve } from '../leaderboard/local.mjs';
+import { createServer } from '../leaderboard/server.mjs';
+import { dayOf, marketOf } from './js/shared.js';
 
 const args = process.argv.slice(2);
 const siteDir = args[0];
@@ -17,24 +21,18 @@ if (!siteDir || siteDir.startsWith('--')) {
   process.exit(2);
 }
 
-// The site, served as GitHub Pages would serve it.
-const root = resolve(siteDir);
-const TYPES = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.tm': 'text/plain',
-};
-const server = createServer((request, response) => {
-  const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-  const file = normalize(join(root, path.endsWith('/') ? `${path}index.html` : path));
-  if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) {
-    response.writeHead(404).end();
-    return;
-  }
-  response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
-  response.end(readFileSync(file));
+// The site, served as GitHub Pages would serve it, with a leaderboard of its own that starts out empty. `broken` makes it
+// fail, as when it can't be reached, and `updated` makes it say that it runs another build of the engine than the page.
+const engine = await loadEngine(pathToFileURL(`${resolve(siteDir)}/`));
+const leaderboard = createServer({ engine, store: memoryStore() });
+let broken = false;
+let updated = false;
+const { site, server } = await serve(siteDir, {
+  answer: async (request) => {
+    const { status, body } = broken ? { status: 503, body: '<html>' } : await leaderboard(request);
+    return { status, body: updated ? body.replace(engine.build, 'f'.repeat(16)) : body };
+  },
 });
-await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
-const site = `http://127.0.0.1:${server.address().port}/`;
 
 const chrome = [
   process.env.CHROME_PATH,
@@ -68,6 +66,9 @@ page.on('response', (response) => {
     problems.push(`HTTP ${response.status()}: ${response.url()}`);
   }
 });
+
+// Takes back the problems that a check has caused on purpose.
+const forgive = () => problems.splice(0, problems.length, ...problems.filter((problem) => !/\b(400|503)\b/.test(problem)));
 
 let failures = 0;
 const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
@@ -490,8 +491,91 @@ await check('a duel ends with a verdict that adds up, a result to share, and a r
   await page.goto(`${site}${link.search}`, { waitUntil: 'load' });
   await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
   expect((await read('#duel-market')).includes(market), 'the link should open the market it was shared from');
+  expect(/^Beaten by [01] of 1 player$/.test(await read('[data-people="medium"]')), 'both games should be counted, for one '
+    + `player: ${await read('[data-people="medium"]')}`);
   await page.click('.view-tab[data-view="market"]');
   return verdict;
+});
+
+await check('the day’s market is played once, and its game goes on the board under a nickname', async () => {
+  const visit = async () => {
+    await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
+    await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
+    await sleep(300);
+  };
+  await visit();
+  expect((await read('#daily-players')).startsWith('Nobody is on it yet') && /starts in (\d+ h )?\d+ min/.test(await read('#daily-next')),
+    `an empty board: ${await read('#daily')}`);
+  await screenshot('daily');
+  await page.click('#daily-play');
+  await wind(3);
+  await page.waitForSelector('#duel-board[data-stage="playing"]', { timeout: 5_000 });
+  const address = page.url();
+  expect(!address.includes('market=') && !address.includes(String(marketOf(dayOf(Date.now())))), `the address gives the market away: ${address}`);
+  await page.click('.trade-button.buy');
+  await wind(181);
+  await wind(3);
+  await page.waitForSelector('#duel-result:not([hidden])', { timeout: 10_000 });
+  await sleep(300);
+  expect(await page.$eval('#duel-rematch', (button) => button.hidden), 'nobody gets a second game on it');
+  const mine = await read('#result-you');
+
+  // While the leaderboard can't be reached, the game waits; and a name it doesn't take can be changed.
+  const enter = async (name) => {
+    await page.$eval('#nickname', (input) => { input.value = ''; });
+    await page.type('#nickname', name);
+    await page.click('#board-entry button');
+    await sleep(250);
+    return read('#nickname-error');
+  };
+  broken = true;
+  expect((await enter('Ana')).includes('can’t be reached'), `with the leaderboard away: ${await read('#nickname-error')}`);
+  broken = false;
+  expect((await enter('<b>')).includes('letters and digits'), `a name with a tag in it: ${await read('#nickname-error')}`);
+  expect((await enter('Ana')) === '' && (await read('#result-place')) === 'You are 1st of 1 player on the board.', await read('#duel-result'));
+  await screenshot('daily-result');
+  await page.click('#duel-fresh');
+  await sleep(300);
+  const row = () => page.$$eval('#board tbody tr', (rows) => rows.map((each) => [...each.children].map((cell) => cell.textContent)));
+  expect((await row()).length === 1 && (await row())[0].slice(0, 3).join() === `1,Ana,${mine}`, `the board: ${await row()}`);
+  await visit();
+  expect(await page.$eval('#daily-play', (button) => button.hidden) && (await read('#daily-mine')) === `You made ${mine} today, 1st of 1 player.`,
+    `after a reload: ${await read('#daily')}`);
+  forgive();
+  await page.click('.view-tab[data-view="market"]');
+  return mine;
+});
+
+await check('leaving the day’s market uses it up, and without a leaderboard the rest works', async () => {
+  await page.evaluate(() => localStorage.removeItem('tradematch-daily'));
+  broken = true;
+  await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
+  await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
+  await sleep(300);
+  expect((await read('#daily-players')).includes('can’t be reached') && await page.$eval('#daily-retry', (button) => !button.hidden),
+    `with the leaderboard away: ${await read('#daily-board')}`);
+  broken = false;
+  updated = true;
+  await page.click('#daily-retry');
+  await sleep(300);
+  expect((await read('#daily-players')).includes('has just been updated') && await page.$eval('#daily-play', (button) => button.disabled),
+    `nobody should use up their game on an engine the leaderboard no longer has: ${await read('#daily')}`);
+  updated = false;
+  await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
+  await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
+  await sleep(300);
+  expect((await read('#daily-players')) === '1 player so far.', `after another try: ${await read('#daily-players')}`);
+  await page.click('#daily-play');
+  await wind(3);
+  await page.waitForSelector('#duel-board[data-stage="playing"]', { timeout: 5_000 });
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
+  await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
+  await sleep(300);
+  expect(await page.$eval('#daily-play', (button) => button.hidden) && (await read('#daily-mine')).startsWith('You left today’s market'),
+    `after leaving: ${await read('#daily')}`);
+  forgive();
+  await page.click('.view-tab[data-view="market"]');
 });
 
 await check('the command line plays an example in color, and completes commands', async () => {

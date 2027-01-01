@@ -1,0 +1,240 @@
+// The day's market and the leaderboard: what the server (leaderboard/) keeps of them, what this browser remembers, and
+// how they are shown. Without a server the day's market can still be played, and only its board is missing.
+import { $, element, text } from './dom.js';
+import { grouped, money } from './format.js';
+import { dayOf, untilTomorrow } from './shared.js';
+
+const SERVER = $('meta[name="leaderboard"]').content;  // its address, or nothing while there is none
+const PATIENCE = 10_000;  // milliseconds to wait for an answer
+const STALE = 120_000;  // milliseconds after which the board is asked for again
+const AWAY = 'The leaderboard can’t be reached right now.';
+
+const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+const ordinals = new Intl.PluralRules('en', { type: 'ordinal' });
+const ENDINGS = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
+
+export const dateOf = (day) => date.format(new Date(day));
+const place = (number) => `${grouped(number)}${ENDINGS[ordinals.select(number)]}`;
+const people = (count) => `${grouped(count)} player${count === 1 ? '' : 's'}`;
+
+// Something this browser remembers from one visit to the next, or for this visit only where storage is turned off.
+class Remembered {
+  constructor(key, otherwise) {
+    this.key = key;
+    this.last = otherwise;
+  }
+
+  get value() {
+    try {
+      return JSON.parse(localStorage.getItem(this.key)) ?? this.last;
+    } catch {
+      return this.last;
+    }
+  }
+
+  set value(next) {
+    this.last = next;
+    try {
+      localStorage.setItem(this.key, JSON.stringify(next));
+    } catch {
+      // It lasts until the page is closed.
+    }
+  }
+}
+
+class Refused extends Error {}
+
+export class Leaderboard {
+  // `build` names the engine's build that the page runs, or is null where the browser can't tell.
+  constructor(build) {
+    this.build = build;
+    this.state = null;  // what the server said last
+    this.failed = false;
+    this.asked = -Infinity;  // when it was last asked
+    this.ahead = 0;  // milliseconds the server's clock is ahead of this one
+    this.daily = new Remembered('tradematch-daily', null);  // this browser's last game on a day's market
+    this.done = new Remembered('tradematch-levels', {});  // 'played' or 'beaten', by level
+    this.nickname = new Remembered('tradematch-nickname', '');
+    this.form = $('#board-entry');
+    this.form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.enter($('#nickname').value);
+    });
+    $('#nickname').addEventListener('input', () => this.complain(''));
+    $('#daily-retry').addEventListener('click', () => this.refresh());
+  }
+
+  get on() {
+    return SERVER !== '' && this.build !== null;
+  }
+
+  // The server's clock decides which day it is, if it can be reached.
+  get now() {
+    return Date.now() + this.ahead;
+  }
+
+  get day() {
+    return dayOf(this.now);
+  }
+
+  // This browser's game on today's market: null until it starts, and without a record until it ends.
+  get mine() {
+    const game = this.daily.value;
+    return game?.day === this.day ? game : null;
+  }
+
+  // Talking to the server -----------------------------------------------------------------------------------------------
+
+  async ask(path, body) {
+    const response = await fetch(`${SERVER}${path}`, {
+      signal: AbortSignal.timeout(PATIENCE),
+      ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+    const reply = await response.json();
+    if (!response.ok) {
+      throw new Refused(reply.error ?? 'The leaderboard is busy. Try again in a moment.');
+    }
+    return reply;
+  }
+
+  async refresh() {
+    this.asked = performance.now();
+    if (this.on) {
+      try {
+        const { mine } = this;
+        this.state = await this.ask(mine?.name ? `/today?made=${mine.made}` : '/today');
+        this.ahead = this.state.time - Date.now();
+        this.failed = false;
+      } catch {
+        this.failed = true;
+      }
+    }
+    this.show();
+  }
+
+  // Called on every frame while the start screen shows.
+  tick() {
+    if (performance.now() - this.asked > STALE) {
+      this.refresh();
+    }
+    const minutes = Math.ceil(untilTomorrow(this.now) / 60_000);
+    const hours = Math.floor(minutes / 60);
+    text($('#daily-next'), `The next one starts in ${hours > 0 ? `${hours} h ` : ''}${minutes % 60} min.`);
+  }
+
+  // Playing -------------------------------------------------------------------------------------------------------------
+
+  // Starts this browser's one game on today's market, which counts as played from here on.
+  begin() {
+    const { day, build } = this;
+    this.daily.value = { day, build };
+    return day;
+  }
+
+  // Takes a finished game: `day` is the day whose market it was, or null in free play.
+  finish({ day, market, level, record, made, ai }) {
+    if (day !== null) {
+      this.daily.value = { ...this.daily.value, day, record, made, ai };
+      this.complain('');
+      text($('#result-place'), '');
+      $('#nickname').value = this.nickname.value;
+      $('#result-entry').append(this.form);
+      this.form.hidden = !this.on || record.length === 0;
+    }
+    return this.count({ market, level, record });
+  }
+
+  // Has a game counted, without a name, so that the page can say how often people beat each level.
+  async count({ market, level, record }) {
+    if (!this.on || record.length === 0) {
+      return;
+    }
+    const before = this.done.value[level] ?? 'new';
+    try {
+      const { made, ai, levels } = await this.ask('/games', { build: this.build, market, level, record, before });
+      this.done.value = { ...this.done.value, [level]: made > ai || before === 'beaten' ? 'beaten' : 'played' };
+      if (this.state) {
+        this.state.levels = levels;
+      }
+      this.show();
+    } catch {
+      // It is the page's count that misses a game, which is nothing to bother the player with.
+    }
+  }
+
+  // Puts the day's game on the board.
+  async enter(nickname) {
+    const { day, build, record } = this.daily.value;
+    const button = this.form.querySelector('button');
+    button.disabled = true;
+    this.complain('');
+    try {
+      const { name, place: rank, players } = await this.ask('/today', { build, day, record, name: nickname });
+      this.nickname.value = name;
+      this.daily.value = { ...this.daily.value, name };
+      this.form.hidden = true;
+      text($('#result-place'), `You are ${place(rank)} of ${people(players)} on the board.`);
+      await this.refresh();
+    } catch (error) {
+      this.complain(error instanceof Refused ? error.message
+        : `${AWAY} Your game is kept in this browser, so you can try again until the day is over.`);
+    }
+    button.disabled = false;
+  }
+
+  complain(problem) {
+    const note = $('#nickname-error');
+    text(note, problem);
+    note.hidden = problem === '';
+    $('#nickname').setAttribute('aria-invalid', String(problem !== ''));
+    if (problem !== '') {
+      $('#nickname').focus();
+    }
+  }
+
+  // Showing -------------------------------------------------------------------------------------------------------------
+
+  // Brings the start screen up to date.
+  show() {
+    const { mine, on, state, failed } = this;
+    text($('#daily-date'), dateOf(this.day));
+    $('#daily-play').hidden = mine !== null;
+    $('#daily-note').hidden = mine !== null;
+    $('#daily-mine').hidden = mine === null;
+    const { top, players } = state?.board ?? { top: [], players: 0 };
+    text($('#daily-mine'), mine === null ? '' : !mine.record
+      ? 'You left today’s market before the end, and everyone gets one game on it.'
+      : `You made ${money(mine.made)} today${mine.name && state?.place ? `, ${place(state.place)} of ${people(players)}` : ''}.`);
+    if (!$('#duel-start').hidden) {
+      $('#daily-entry').append(this.form);
+      this.form.hidden = !on || !mine?.record?.length || mine.name !== undefined;
+    }
+
+    $('#daily-board').hidden = !on;
+    $('#duel-counted').hidden = !on;
+    $('#daily-retry').hidden = !failed;
+    const outdated = on && state !== null && state.build !== this.build;
+    $('#daily-play').disabled = outdated;
+    text($('#daily-players'), failed ? AWAY : state === null ? 'One moment…' : outdated
+      ? 'The game has just been updated. Reload this page in a few minutes to play the new one.' : players === 0
+        ? 'Nobody is on it yet. You could be first.'
+        : `${people(players)} so far.${top.some(({ made, ai }) => made > ai) ? ' Green scores beat the AI.' : ''}`);
+    $('#board').hidden = top.length === 0;
+    $('#board tbody').replaceChildren(...top.map((entry, index) => this.row(entry, index + 1, entry.name === mine?.name)));
+
+    for (const node of document.querySelectorAll('[data-people]')) {
+      const { players: played, winners } = state?.levels[node.dataset.people] ?? { players: 0 };
+      text(node, played > 0 ? `Beaten by ${grouped(winners)} of ${people(played)}` : '');
+    }
+  }
+
+  row({ name, made, ai }, rank, mine) {
+    const row = element('tr', mine ? 'mine' : '');
+    for (const [className, words] of [['rank', rank], ['', name], [`num ${made > ai ? 'won' : ''}`, money(made)], ['num', money(ai)]]) {
+      const cell = element('td', className);
+      cell.textContent = words;  // never as HTML, whatever somebody called themselves
+      row.append(cell);
+    }
+    return row;
+  }
+}

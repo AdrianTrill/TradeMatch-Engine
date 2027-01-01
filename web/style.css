@@ -67,11 +67,11 @@
   --accent: #1d5fd6;
   --accent-strong: #1d5fd6;
   --accent-soft: rgba(29, 95, 214, 0.1);
-  --buy: #047850;
+  --buy: #03714b;
   --buy-soft: rgba(4, 120, 80, 0.1);
   --buy-strong: rgba(4, 120, 80, 0.22);
   --buy-fill: #047850;
-  --sell: #c91c3b;
+  --sell: #bf1936;
   --sell-soft: rgba(201, 28, 59, 0.09);
   --sell-strong: rgba(201, 28, 59, 0.2);
   --sell-fill: #c91c3b;
@@ -2636,12 +2636,22 @@ kbd {
 
 /* Choosing an opponent. */
 .duel-start {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  width: min(760px, 100%);
+  display: grid;
+  grid-template-areas:
+    "intro intro"
+    "free daily"
+    "how daily"
+    "notice notice";
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 22px 20px;
+  width: min(1120px, 100%);
   margin: auto;
-  padding: 36px 16px;
+  padding: 32px 16px;
+}
+
+.duel-intro {
+  grid-area: intro;
 }
 
 .duel-intro h1 {
@@ -2661,8 +2671,16 @@ kbd {
 }
 
 .duel-setup {
-  gap: 16px;
+  grid-area: free;
+  gap: 14px;
   padding: 18px;
+}
+
+.duel-start h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
 }
 
 .duel-levels {
@@ -2745,6 +2763,15 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.level-people {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.level-people:empty {
+  display: none;
+}
+
 .duel-go {
   display: flex;
   flex-wrap: wrap;
@@ -2772,17 +2799,171 @@ kbd {
   line-height: 1.5;
 }
 
+/* The day's market, and its board. */
+.daily {
+  grid-area: daily;
+  align-self: start;
+  gap: 12px;
+  padding: 18px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.daily header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.daily p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.daily > .button {
+  justify-content: center;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.daily > .button:disabled {
+  opacity: 0.5;
+}
+
+#daily-entry:not(:has(form:not([hidden]))) {
+  display: none;
+}
+
+#daily-mine {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.daily-board {
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.daily-board h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+#board {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+
+#board th {
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+#board :is(th, td):first-child {
+  width: 34px;
+}
+
+#board .num {
+  width: 88px;
+  text-align: right;
+}
+
+#board td {
+  padding: 5px 6px;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#board td:nth-child(2) {
+  color: var(--text);
+  font-weight: 600;
+}
+
+#board .rank {
+  color: var(--muted);
+}
+
+#board .won {
+  color: var(--buy);
+}
+
+#board .mine {
+  background: var(--accent-soft);
+}
+
+.daily-next {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.board-entry label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.board-entry div {
+  display: flex;
+  gap: 8px;
+}
+
+.board-entry input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.board-entry input:focus-visible {
+  outline-offset: -1px;
+}
+
+.board-entry .button {
+  flex: none;
+  height: 38px;
+}
+
+.board-entry .field-error {
+  margin-top: 6px;
+}
+
+.result-place {
+  margin: 0;
+  font-weight: 650;
+}
+
+.result-place:empty {
+  display: none;
+}
+
 .duel-how {
+  grid-area: how;
   color: var(--text-2);
   font-size: 14px;
   line-height: 1.55;
 }
 
-.duel-how h2 {
-  margin: 0 0 6px;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 650;
+.duel-start .duel-how h2 {
+  margin-bottom: 6px;
 }
 
 .duel-how ul {
@@ -2794,6 +2975,10 @@ kbd {
 
 .duel-how p {
   margin: 10px 0 0;
+}
+
+.duel-start > .duel-notice {
+  grid-area: notice;
 }
 
 .duel-notice {
@@ -3271,6 +3456,10 @@ kbd {
   gap: 8px;
 }
 
+.result-actions:has([hidden]) {
+  grid-template-columns: 1fr;
+}
+
 .result-actions .button {
   justify-content: center;
   height: 38px;
@@ -3317,6 +3506,16 @@ kbd {
 @media (min-width: 960px) and (min-height: 560px) {
   :root[data-view="duel"] .app:has(.duel-board:not([hidden])) {
     height: 100dvh;
+  }
+}
+
+/* On a narrower screen the day's market comes after free play, and the explanations after both. */
+@media (max-width: 1000px) {
+  .duel-start {
+    grid-template-areas: "intro" "free" "daily" "how" "notice";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    width: min(760px, 100%);
   }
 }
 
@@ -3850,6 +4049,10 @@ kbd {
   .link,
   .shortcuts-link {
     min-height: 44px;
+  }
+
+  .board-entry input {
+    height: 44px;
   }
 
   .stepper,

@@ -11,6 +11,7 @@ import { Quote, Session, Tickers } from './header.js';
 import { CandleHistory } from './history.js';
 import { readPalette } from './palette.js';
 import { TapeView } from './tape.js';
+import { buildOf } from './shared.js';
 import { startShortcuts } from './shortcuts.js';
 import { startTerminal } from './terminal.js';
 import { startTheme, toggleTheme } from './theme.js';
@@ -24,8 +25,11 @@ const MAX_STEPS = 2_500;  // per frame, so a long pause in the browser can't sta
 readPalette();
 
 let tradematch;
+let build = null;  // of the engine, for the leaderboard: null where a browser won't work it out, as on a plain HTTP address
 try {
-  tradematch = await createTradeMatch();
+  const wasmBinary = await (await fetch(new URL('../tradematch.wasm', import.meta.url))).arrayBuffer();
+  tradematch = await createTradeMatch({ wasmBinary });
+  build = globalThis.crypto?.subtle ? await buildOf(wasmBinary) : null;
 } catch (error) {
   $('#loading p').textContent = `The engine couldn’t start: ${error}. Reload the page, or try a current version of`
     + ' Chrome, Edge, Firefox, or Safari.';
@@ -97,7 +101,7 @@ function openView(name) {
 
 const asked = (name) => new URLSearchParams(window.location.search).get(name);
 const showAskedView = () => showView(asked('view') in TITLES ? asked('view') : 'market');
-const duel = new Duel(tradematch, remember);
+const duel = new Duel(tradematch, build, remember);
 
 // Shows what the address asks for: a view, a duel's level and market, and a stock and its timeframe.
 function readAddress() {

@@ -6,6 +6,7 @@
   <title>TradeMatch: a simulated stock market</title>
   <meta name="description" content="Trade in a simulated stock market, or play three minutes against an AI that learned to trade in it.">
   <meta name="theme-color" content="#06080d">
+  <meta name="leaderboard" content="">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="TradeMatch">
   <meta property="og:title" content="TradeMatch: can you out-trade the AI?">
@@ -301,7 +302,8 @@
           <h1 id="duel-title">Duel the AI</h1>
           <p>Three minutes, one stock, $100,000 each. Whoever has more money at the end wins.</p>
         </header>
-        <form class="panel duel-setup" id="duel-setup">
+        <form class="panel duel-setup" id="duel-setup" aria-labelledby="free-title">
+          <h2 id="free-title">Free play</h2>
           <fieldset class="duel-levels">
             <legend>Choose your opponent</legend>
             <label class="level-card">
@@ -309,18 +311,21 @@
               <span class="level-name">Easy</span>
               <span class="level-note">Has only just started to learn</span>
               <span class="level-figure">Loses about <b>$260</b> a game</span>
+              <span class="level-people" data-people="easy"></span>
             </label>
             <label class="level-card">
               <input type="radio" name="level" value="medium">
               <span class="level-name">Medium</span>
               <span class="level-note">The same AI, a little later</span>
               <span class="level-figure">Makes about <b>$480</b> a game</span>
+              <span class="level-people" data-people="medium"></span>
             </label>
             <label class="level-card">
               <input type="radio" name="level" value="hard">
               <span class="level-name">Hard</span>
               <span class="level-note">After a million practice games</span>
               <span class="level-figure">Makes about <b>$1,500</b> a game</span>
+              <span class="level-people" data-people="hard"></span>
             </label>
           </fieldset>
           <div class="duel-go">
@@ -328,6 +333,22 @@
             <p class="duel-market"><span id="duel-market"></span> <button type="button" class="link" id="duel-draw">Draw a new market</button></p>
           </div>
         </form>
+        <section class="panel daily" id="daily" aria-labelledby="daily-title">
+          <header><h2 id="daily-title">Today’s market</h2><span id="daily-date"></span></header>
+          <p id="daily-note">The same three minutes for everyone, against Medium. You get one game on it, so play a few free ones first.</p>
+          <button type="button" class="button" id="daily-play">Play today’s market</button>
+          <p id="daily-mine" hidden></p>
+          <div id="daily-entry"></div>
+          <div class="daily-board" id="daily-board" hidden>
+            <h3>Leaderboard</h3>
+            <table id="board" hidden>
+              <thead><tr><th scope="col"><span class="visually-hidden">Place</span></th><th scope="col">Player</th><th scope="col" class="num">Made</th><th scope="col" class="num">The AI</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p><span id="daily-players"></span> <button type="button" class="link" id="daily-retry" hidden>Try again</button></p>
+          </div>
+          <p class="daily-next" id="daily-next"></p>
+        </section>
         <section class="duel-how" aria-labelledby="duel-how-title">
           <h2 id="duel-how-title">How to play</h2>
           <ul>
@@ -338,7 +359,13 @@
           </ul>
           <p>The AI sees what you see and has the same money and limits. It acts at most once a second, and its moves take half a second to arrive, about as long as your hand does.</p>
         </section>
-        <p class="duel-notice">The market is simulated: there is no real stock and no real money. Nothing here is financial advice.</p>
+        <p class="duel-notice">The market is simulated: there is no real stock and no real money. Nothing here is financial advice.
+          <span id="duel-counted" hidden>When a game ends, its market and your orders go to the leaderboard’s server, to count who beats the AI. It keeps a game only if you put it on the board, under the nickname you choose, and deletes both after 90 days.</span></p>
+        <form class="board-entry" id="board-entry" autocomplete="off" novalidate hidden>
+          <label for="nickname">Put it on the leaderboard as</label>
+          <div><input id="nickname" name="nickname" maxlength="16" placeholder="Your nickname" autocomplete="off" spellcheck="false" aria-describedby="nickname-error"><button class="button">Add my score</button></div>
+          <p class="field-error" id="nickname-error" role="alert" hidden></p>
+        </form>
       </section>
 
       <div class="duel-board" id="duel-board" tabindex="-1" hidden>
@@ -479,6 +506,7 @@
           </dl>
           <p class="result-squares" id="result-squares" role="img"></p>
           <p class="result-remark" id="result-remark"></p>
+          <div id="result-entry" hidden><p class="result-place" id="result-place" role="status"></p></div>
           <button type="button" class="submit" id="duel-share"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg><span>Share your result</span></button>
           <div class="result-actions">
             <button type="button" class="button" id="duel-rematch" title="The same market and opponent again">Rematch</button>

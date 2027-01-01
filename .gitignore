@@ -24,3 +24,8 @@ dist/
 notebooks/data/
 rl/runs/
 node_modules/
+
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars

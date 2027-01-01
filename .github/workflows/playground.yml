@@ -34,8 +34,8 @@ jobs:
           emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           -DTRADEMATCH_WARNINGS_AS_ERRORS=ON
 
-      - name: Build the site
-        run: cmake --build build-wasm --target tradematch_site --parallel
+      - name: Build the site and the leaderboard's server
+        run: cmake --build build-wasm --target tradematch_site tradematch_leaderboard --parallel
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -53,6 +53,19 @@ jobs:
           npm ci --prefix web
           node web/ui-check.mjs build-wasm/site --screenshots page-screenshots
 
+      # It plays every game again that it is sent. First here, with its table in memory, and then as AWS runs it: in
+      # Lambda's own Node.js, with the local version of DynamoDB.
+      - name: Check the leaderboard's server
+        run: |
+          node leaderboard/check.mjs build-wasm/site
+          leaderboard/check-lambda.sh build-wasm
+
+      - name: Check the leaderboard's Terraform files
+        run: >
+          docker run --rm --volume "$PWD/leaderboard/terraform:/files" --workdir /files --entrypoint sh
+          hashicorp/terraform:1.17
+          -c 'terraform fmt -check && terraform init -backend=false -lockfile=readonly && terraform validate'
+
       - name: Upload the page's screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -66,6 +79,13 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: build-wasm/site
+
+      - name: Upload the leaderboard's server
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: leaderboard
+          path: build-wasm/leaderboard.zip
 
   deploy:
     name: Deploy to GitHub Pages
@@ -82,3 +102,30 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
+
+  # The leaderboard must run the same build of the engine as the page, or it can't play the page's games again. The role
+  # comes from leaderboard/terraform, and AWS lends it to this repository's main branch only, for the length of a run.
+  deploy-leaderboard:
+    name: Deploy to AWS Lambda
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.LEADERBOARD_ROLE != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the leaderboard's server
+        uses: actions/download-artifact@v8
+        with:
+          name: leaderboard
+
+      - name: Update the function
+        env:
+          AWS_REGION: eu-north-1
+          AWS_ROLE_ARN: ${{ vars.LEADERBOARD_ROLE }}
+          AWS_WEB_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/token
+        run: |
+          curl --fail --silent --show-error --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq --raw-output .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          aws lambda update-function-code --function-name tradematch-leaderboard --zip-file fileb://leaderboard.zip \
+            --query CodeSha256
+          aws lambda wait function-updated-v2 --function-name tradematch-leaderboard

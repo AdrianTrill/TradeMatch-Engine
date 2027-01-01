@@ -7,7 +7,9 @@ import { PriceChart } from './chart.js';
 import { $, arrowKeys, byFinger, mark, text } from './dom.js';
 import { grouped, money, price } from './format.js';
 import { CandleHistory } from './history.js';
+import { Leaderboard, dateOf } from './leaderboard.js';
 import { RaceChart } from './race.js';
+import { DAILY_LEVEL, FREE_MARKETS, marketOf } from './shared.js';
 import { TapeView } from './tape.js';
 import { toast } from './toast.js';
 import { parseShares, parseTicks, Position, sweep, tone, updateRows } from './trading.js';
@@ -64,14 +66,17 @@ function holdings(fills) {
 }
 
 export class Duel {
-  // `remember` keeps the level and the market in the page's address.
-  constructor(tradematch, remember) {
+  // `build` names the engine's build, for the leaderboard, and `remember` keeps the level and the market in the page's
+  // address.
+  constructor(tradematch, build, remember) {
     this.tradematch = tradematch;
+    this.leaderboard = new Leaderboard(build);
     this.remember = remember;
     this.stage = 'choosing';  // then 'countdown', 'playing', 'closing', and 'finished'
     this.level = 'easy';
     this.market = null;  // its seed
     this.shared = false;  // whether the market came with a link
+    this.day = null;  // the day whose market it is, or null in free play
     this.kind = 'market';
     this.view = null;
 
@@ -99,8 +104,14 @@ export class Duel {
       this.start();
     });
     $('#duel-setup').addEventListener('change', () => {
-      this.level = $('input[name="level"]:checked').value;
+      this.level = this.chosen;
       this.address();
+    });
+    $('#daily-play').addEventListener('click', () => {
+      this.day = this.leaderboard.begin();
+      this.level = DAILY_LEVEL;
+      this.market = marketOf(this.day);
+      this.start();
     });
     $('#duel-draw').addEventListener('click', () => {
       this.draw();
@@ -155,6 +166,10 @@ export class Duel {
 
   // Choosing ---------------------------------------------------------------------------------------------------------
 
+  get chosen() {
+    return $('input[name="level"]:checked').value;
+  }
+
   // Takes the level and the market from the page's address, unless a game is on.
   readAddress(level, market) {
     if (this.stage !== 'choosing') {
@@ -162,7 +177,7 @@ export class Duel {
     }
     this.level = level in LEVELS ? level : 'easy';
     $(`input[name="level"][value="${this.level}"]`).checked = true;
-    this.shared = /^[0-9]{1,9}$/.test(market ?? '');
+    this.shared = /^[1-9][0-9]*$/.test(market ?? '') && Number(market) <= FREE_MARKETS;
     if (this.shared) {
       this.market = Number(market);
     } else {
@@ -173,7 +188,7 @@ export class Duel {
 
   // Draws a market at random, which is one that the AI hasn't practised on.
   draw() {
-    this.market = 1 + Math.floor(Math.random() * 999_999);
+    this.market = 1 + Math.floor(Math.random() * FREE_MARKETS);
     this.shared = false;
     this.describeMarket();
   }
@@ -185,15 +200,23 @@ export class Duel {
     $('#duel-draw').hidden = !this.shared;
   }
 
+  // The address leads back to a market of free play, but not to the day's, which is played once.
   address() {
-    this.remember({ level: this.level, market: this.shared || this.stage !== 'choosing' ? this.market : null });
+    const free = this.day === null;
+    this.remember({
+      level: free ? this.level : null,
+      market: free && (this.shared || this.stage !== 'choosing') ? this.market : null,
+    });
   }
 
   // Back to the choice of an opponent, for another market.
   choose() {
     this.setStage('choosing');
+    this.day = null;
+    this.level = this.chosen;
     this.draw();
     this.address();
+    this.leaderboard.refresh();
   }
 
   // The game ----------------------------------------------------------------------------------------------------------
@@ -241,6 +264,9 @@ export class Duel {
 
   // Runs the game up to `now`, and draws it if it is in view.
   frame(now) {
+    if (this.stage === 'choosing' && this.shown) {
+      this.leaderboard.tick();
+    }
     if (this.stage === 'countdown') {
       const waited = now - this.began;
       text($('#duel-count'), Math.max(1, Math.ceil((COUNTDOWN - waited) / 1000)));
@@ -309,7 +335,11 @@ export class Duel {
     const lead = you.value - ai.value;
     const verdict = lead > 0 ? `You beat the AI by ${money(lead, false)}` : lead < 0
       ? `The AI wins by ${money(-lead, false)}` : 'A draw, to the cent';
-    text($('#result-kicker'), `Final score · ${name} · market ${this.market}`);
+    const free = this.day === null;
+    text($('#result-kicker'), `Final score · ${name} · ${free ? `market ${this.market}` : `the market of ${dateOf(this.day)}`}`);
+    $('#result-entry').hidden = free;
+    $('#duel-rematch').hidden = free === false;
+    text($('#duel-fresh'), free ? 'New duel' : 'See the leaderboard');
     text($('#duel-verdict'), verdict);
     $('#duel-result').dataset.won = lead > 0;
     text($('#result-ai-name'), `${name} AI made`);
@@ -324,6 +354,10 @@ export class Duel {
     $('#result-squares').setAttribute('aria-label',
       `You were ahead in ${ahead} of ${stretches.length} stretches of ${STRETCH} seconds`);
     text($('#result-remark'), this.remark(you.value - CASH));
+    this.leaderboard.finish({
+      day: this.day, market: this.market, level: this.level, record: JSON.parse(this.game.record()),
+      made: you.value - CASH, ai: ai.value - CASH,
+    });
     this.announce(verdict);
     if (this.shown) {
       $('#duel-result').scrollIntoView();
@@ -354,11 +388,13 @@ export class Duel {
   }
 
   async share() {
+    const free = this.day === null;
     const url = new URL(window.location.href);
-    url.search = new URLSearchParams({ view: 'duel', level: this.level, market: this.market }).toString();
+    url.search = new URLSearchParams({ view: 'duel', ...(free && { level: this.level, market: this.market }) }).toString();
     const { you, ai } = this.result;
     const squares = this.stretches().map((leader) => ({ you: '🟩', ai: '🟥', even: '⬜' })[leader]).join('');
-    const words = `TradeMatch duel · ${LEVELS[this.level].name} AI · market ${this.market}\n${squares}\n`
+    const words = `TradeMatch ${free ? 'duel' : `on ${dateOf(this.day)}`} · ${LEVELS[this.level].name} AI`
+      + `${free ? ` · market ${this.market}` : ''}\n${squares}\n`
       + `Me ${money(you.value - CASH)} · AI ${money(ai.value - CASH)}\n${url.href}`;
     if (navigator.share && byFinger()) {
       try {
@@ -372,7 +408,7 @@ export class Duel {
     }
     try {
       await navigator.clipboard.writeText(words);
-      toast('Result copied, with a link to the same market');
+      toast(free ? 'Result copied, with a link to the same market' : 'Result copied');
     } catch {
       toast(words, 'info', 8000);
     }

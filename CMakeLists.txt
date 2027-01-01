@@ -120,6 +120,23 @@ if(EMSCRIPTEN)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${TRADEMATCH_SITE_DIR}/scenarios
         COMMAND ${CMAKE_COMMAND} -E copy ${TRADEMATCH_WEB_SCENARIOS} ${TRADEMATCH_SITE_DIR}/scenarios
         DEPENDS tradematch_wasm)
+
+    # The leaderboard's server with the same engine as the page, packaged for AWS Lambda: see leaderboard/README.md.
+    set(TRADEMATCH_SERVER_DIR ${CMAKE_CURRENT_BINARY_DIR}/leaderboard)
+    set(TRADEMATCH_SERVER_FILES index.mjs server.mjs engine.mjs names.mjs store.mjs)
+    list(TRANSFORM TRADEMATCH_SERVER_FILES PREPEND ${PROJECT_SOURCE_DIR}/leaderboard/)
+    add_custom_target(tradematch_leaderboard
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${TRADEMATCH_SERVER_DIR} ${TRADEMATCH_SERVER_DIR}.zip
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${TRADEMATCH_SERVER_DIR}/leaderboard ${TRADEMATCH_SERVER_DIR}/web/js
+                ${TRADEMATCH_SERVER_DIR}/site
+        COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/leaderboard/package.json ${TRADEMATCH_SERVER_DIR}
+        COMMAND ${CMAKE_COMMAND} -E copy ${TRADEMATCH_SERVER_FILES} ${TRADEMATCH_SERVER_DIR}/leaderboard
+        COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/web/js/shared.js ${TRADEMATCH_SERVER_DIR}/web/js
+        COMMAND ${CMAKE_COMMAND} -E copy ${TRADEMATCH_SITE_DIR}/tradematch.js ${TRADEMATCH_SITE_DIR}/tradematch.wasm
+                ${TRADEMATCH_SERVER_DIR}/site
+        COMMAND ${CMAKE_COMMAND} -E chdir ${TRADEMATCH_SERVER_DIR} ${CMAKE_COMMAND} -E tar cf
+                ${TRADEMATCH_SERVER_DIR}.zip --format=zip leaderboard package.json site web
+        DEPENDS tradematch_wasm)
 endif()
 
 add_executable(tradematch_itch tools/itch_main.cpp)

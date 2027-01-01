@@ -1,0 +1,9 @@
+{
+  "name": "tradematch-leaderboard",
+  "private": true,
+  "description": "The leaderboard's server. The AWS SDK it uses comes with Lambda.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  }
+}
