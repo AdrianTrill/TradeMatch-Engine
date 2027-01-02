@@ -67,7 +67,7 @@ Which steps to take was decided by [people.py](people.py), which plays simple ha
 | Follows the trend, with 500 shares | 296 | 71% | 39% | 0% |
 | Follows the trend | 526 | 76% | 53% | 9% |
 
-The last five of these habits also play the day's market in the browser, as the bots on [its leaderboard](../leaderboard/README.md).
+These habits, some with other amounts or a longer look back, also play the day's market in the browser, as the computer's players on [its leaderboard](../leaderboard/README.md).
 
 So a beginner should win most games against Easy, and someone who reads the market well about every other game against Medium. Real people will differ. In the first version of the game Easy made $480 a game, none of the habits tried against it won even half the time, and it proved too hard for a beginner.
 

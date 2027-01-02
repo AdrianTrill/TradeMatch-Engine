@@ -51,6 +51,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 8.5V7a2.5 2.5 0 0 0-2.5-2.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-clear" viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a2 2 0 0 0 2 1.9h4.4a2 2 0 0 0 2-1.9L17 7M10.5 10.5v6M13.5 10.5v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-computer" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 20h7M12 16v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V4M8 7.6 12 3.6l4 4M7.5 11H6.8A1.8 1.8 0 0 0 5 12.8v5.4A1.8 1.8 0 0 0 6.8 20h10.4a1.8 1.8 0 0 0 1.8-1.8v-5.4a1.8 1.8 0 0 0-1.8-1.8h-.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
 
@@ -303,9 +304,12 @@
           <p>Three minutes, one stock, $100,000 each. Whoever has more money at the end wins.</p>
         </header>
         <form class="panel duel-setup" id="duel-setup" aria-labelledby="free-title">
-          <h2 id="free-title">Free play</h2>
+          <header>
+            <h2 id="free-title">Free play</h2>
+            <p class="duel-market">Choose your opponent. <span id="duel-market"></span> <button type="button" class="link" id="duel-draw">Draw a new market</button></p>
+          </header>
           <fieldset class="duel-levels">
-            <legend>Choose your opponent</legend>
+            <legend class="visually-hidden">Your opponent</legend>
             <label class="level-card">
               <input type="radio" name="level" value="easy" checked>
               <span class="level-name">Easy</span>
@@ -323,40 +327,40 @@
             <label class="level-card">
               <input type="radio" name="level" value="hard">
               <span class="level-name">Hard</span>
-              <span class="level-note">After a million practice games</span>
+              <span class="level-note">After a million games</span>
               <span class="level-figure">Makes about <b>$1,500</b> a game</span>
               <span class="level-people" data-people="hard"></span>
             </label>
           </fieldset>
-          <div class="duel-go">
-            <button type="submit" class="submit" id="duel-play">Start the duel</button>
-            <p class="duel-market"><span id="duel-market"></span> <button type="button" class="link" id="duel-draw">Draw a new market</button></p>
-          </div>
+          <button type="submit" class="submit" id="duel-play">Start the duel</button>
         </form>
-        <section class="panel daily" id="daily" aria-labelledby="daily-title">
-          <header><h2 id="daily-title">Today’s market</h2><span id="daily-date"></span></header>
-          <p id="daily-note">The same three minutes for everyone, against Medium. You get one game on it, so play a few free ones first.</p>
-          <button type="button" class="button" id="daily-play">Play today’s market</button>
-          <p id="daily-mine" hidden></p>
-          <div id="daily-entry"></div>
-          <div class="daily-board" id="daily-board" hidden>
-            <h3>Leaderboard</h3>
-            <table id="board" hidden>
-              <thead><tr><th scope="col"><span class="visually-hidden">Place</span></th><th scope="col">Player</th><th scope="col" class="num">Made</th><th scope="col" class="num">The AI</th></tr></thead>
-              <tbody></tbody>
-            </table>
-            <p><span id="daily-players"></span> <button type="button" class="link" id="daily-retry" hidden>Try again</button></p>
-            <p class="daily-bots" id="daily-bots" hidden>The bots trade by one simple rule each, such as following the trend.</p>
-          </div>
-          <p class="daily-next" id="daily-next"></p>
+        <section class="panel daily" id="daily" tabindex="-1" aria-labelledby="daily-title">
+          <header>
+            <div>
+              <h2 id="daily-title">Today’s leaderboard</h2>
+              <p class="daily-status" id="daily-status"></p>
+            </div>
+            <p id="daily-note"></p>
+            <button type="button" class="button" id="daily-play">Play today’s market</button>
+            <div id="daily-entry"></div>
+          </header>
+          <table id="board">
+            <thead><tr><th scope="col" class="rank"><span class="visually-hidden">Place</span></th><th scope="col">Player</th><th scope="col" class="num">Made</th><th scope="col" class="num versus">Against the AI</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p id="daily-away" hidden>The leaderboard can’t be reached right now. <button type="button" class="link" id="daily-retry">Try again</button></p>
+          <footer>
+            <span id="daily-computers"><svg class="icon" aria-hidden="true"><use href="#i-computer"/></svg>Played by the computer</span>
+            <span id="daily-next"></span>
+          </footer>
         </section>
-        <section class="duel-how" aria-labelledby="duel-how-title">
+        <section class="panel duel-how" aria-labelledby="duel-how-title">
           <h2 id="duel-how-title">How to play</h2>
           <ul>
-            <li>If you think the price will rise, buy now and sell later for more.</li>
-            <li>If you think it will fall, sell first and buy back later for less. You don’t need to own shares to sell them.</li>
-            <li>Not sure? Go the way the price has gone for the last few seconds. It keeps going about 6 times in 10, and on Easy a hint points it out.</li>
-            <li>You can own up to 1,000 shares, or owe up to 1,000. What you have at the end counts at the closing price.</li>
+            <li><b>If you think the price will rise,</b> buy now and sell later for more.</li>
+            <li><b>If you think it will fall,</b> sell first and buy back later for less. You don’t need to own shares to sell them.</li>
+            <li><b>If you’re not sure,</b> go the way the price has gone for the last few seconds. It keeps going about 6 times in 10, and on Easy a hint points it out.</li>
+            <li><b>Your limit</b> is 1,000 shares, owned or owed. What you have at the end counts at the closing price.</li>
           </ul>
           <p>The AI sees what you see and has the same money and limits. It acts at most once a second, and its moves take half a second to arrive, about as long as your hand does.</p>
         </section>

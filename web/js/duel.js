@@ -154,8 +154,9 @@ export class Duel {
     $('#duel-share').addEventListener('click', () => this.share());
     $('#duel-rematch').addEventListener('click', () => this.start());
     $('#duel-fresh').addEventListener('click', () => {
+      const daily = this.day !== null;
       this.choose();
-      $('#duel-play').focus();
+      $(daily ? '#daily' : '#duel-play').focus();
     });
     window.addEventListener('beforeunload', (event) => {
       if (this.underway) {
@@ -195,8 +196,8 @@ export class Duel {
 
   describeMarket() {
     text($('#duel-market'), this.shared
-      ? `Market ${this.market}, from a link: everyone who plays it meets the same prices.`
-      : 'On a market drawn at random.');
+      ? `Market ${this.market} came with a link: everyone who plays it meets the same prices.`
+      : 'The market is drawn at random.');
     $('#duel-draw').hidden = !this.shared;
   }
 
@@ -264,7 +265,7 @@ export class Duel {
 
   // Runs the game up to `now`, and draws it if it is in view.
   frame(now) {
-    if (this.stage === 'choosing' && this.shown) {
+    if ((this.stage === 'choosing' || this.stage === 'finished') && this.shown) {
       this.leaderboard.tick();
     }
     if (this.stage === 'countdown') {

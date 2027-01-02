@@ -1,8 +1,8 @@
-// The bots on the day's board. They give people somebody to beat besides the AI, and keep the board from being empty. The
-// page shows them as bots, and never counts them as players.
+// The computer's players on the day's board. They give people somebody to beat besides the AI, and keep the board from
+// being empty. They have names like anyone's, so the page marks them as the computer's, and never counts them as people.
 //
 // Each goes by one simple rule. It sees what a player sees, looks every few seconds, and acts a second and a half after
-// each look, as a person would: rl/people.py measures how well such rules do. A bot plays a market in the same way on
+// each look, as a person would: rl/people.py measures how well such rules do. It plays a market in the same way on
 // everyone's page, so everyone finds the same scores. None of them may give away where the price will go, as one that
 // only ever bought would.
 import { DAILY_LEVEL } from './shared.js';
@@ -17,21 +17,30 @@ const lean = (bids, asks) => (shares(bids) - shares(asks)) / Math.max(shares(bid
 // What a rule wants to hold: all it may (1), to owe as much (-1), or no change (null).
 const follow = (signal, least) => (Math.abs(signal) < least ? null : Math.sign(signal));
 
-const trend = ({ middles }) => follow(middles.at(-1) - (middles.at(-6) ?? middles[0]), 2);
-const bestPrices = ({ bids, asks }) => follow(lean(bids.slice(0, 1), asks.slice(0, 1)), 1 / 3);
-const wholeBook = ({ bids, asks }) => follow(lean(bids, asks), 1 / 3);
+// Goes the way the price has gone for some seconds, if that is at least so many ticks.
+const trend = (seconds, least) => ({ middles }) =>
+  follow(middles.at(-1) - (middles.at(-1 - seconds) ?? middles[0]), least);
+// Goes by whether more shares are wanted or offered, at the best prices or at all that are on the screen.
+const bestPrices = (least) => ({ bids, asks }) => follow(lean(bids.slice(0, 1), asks.slice(0, 1)), least);
+const wholeBook = (least) => ({ bids, asks }) => follow(lean(bids, asks), least);
 const guess = ({ random }) => (random % 3) - 1;
 
-// The first ones stay the longest as people fill the board.
+// How many seconds pass from one look to the next, and the most shares each will hold. The first ones stay the longest
+// as people fill the board.
 const BOTS = [
-  { name: 'Trendy Tess', rule: trend, every: 3, most: 1_000 },
-  { name: 'Coin-flip Kit', rule: guess, every: 10, most: 500 },
-  { name: 'Front-row Fay', rule: bestPrices, every: 3, most: 1_000 },
-  { name: 'Careful Carl', rule: trend, every: 3, most: 500 },
-  { name: 'Bookworm Bo', rule: wholeBook, every: 3, most: 1_000 },
+  { name: 'Adrian', rule: trend(5, 2), every: 3, most: 1_000 },
+  { name: 'Cristian', rule: trend(3, 2), every: 2, most: 800 },
+  { name: 'David', rule: bestPrices(1 / 3), every: 3, most: 1_000 },
+  { name: 'Maria', rule: trend(5, 2), every: 3, most: 500 },
+  { name: 'Andrei', rule: trend(10, 3), every: 5, most: 700 },
+  { name: 'Elena', rule: bestPrices(0.6), every: 4, most: 800 },
+  { name: 'Radu', rule: guess, every: 10, most: 500 },
+  { name: 'Ioana', rule: wholeBook(1 / 3), every: 5, most: 400 },
 ];
 
-// Plays one bot's game, and returns what both sides made, in cents, and what it did.
+export const BOT_COUNT = BOTS.length;
+
+// Plays one of their games, and returns what both sides made, in cents, and what was done in it.
 function* play(tradematch, market, { rule, every, most }) {
   const game = new tradematch.LiveDuel(market, DAILY_LEVEL);
   try {
@@ -64,11 +73,11 @@ function* play(tradematch, market, { rule, every, most }) {
   }
 }
 
-// Plays a market with every bot. It pauses after each second of a game, so that the page can do it on the side.
+// Plays a market with each of them. It pauses after every second of a game, so that the page can do it on the side.
 export function* playBots(tradematch, market) {
   const scores = [];
   for (const bot of BOTS) {
-    scores.push({ bot: true, name: bot.name, ...(yield* play(tradematch, market, bot)) });
+    scores.push({ computer: true, name: bot.name, ...(yield* play(tradematch, market, bot)) });
   }
   return scores;
 }

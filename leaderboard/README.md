@@ -41,7 +41,7 @@ flowchart LR
 
 **The DynamoDB table is the only state.** A name is entered with one conditional write, so two people can't take it at the same time, and sending the same game twice, as after a lost connection, enters it once.
 
-**The bots on the board are no players.** The page plays them itself ([bots.js](../web/js/bots.js)), with the same engine, and this server knows nothing of them. Each trades by one simple rule, sees what a player sees, and acts as late as a person would. They only have the places that nobody has taken, they are shown as bots, and no count of players has them in it.
+**Some on the board are the computer's.** Adrian, Cristian, David, and five others fill the places that no person has taken, so that nobody finds an empty board. The page plays them itself ([bots.js](../web/js/bots.js)), with the same engine, and this server knows nothing of them. Each trades by one simple rule, sees what a player sees, and acts as late as a person would. A mark next to their names says that the computer plays them, no count of people has them in it, and when somebody takes the name of one, that one leaves.
 
 **How long it takes.** Lambda plays a game again in about a tenth of a second. After a quiet spell it first takes a third of a second to start.
 
@@ -49,7 +49,7 @@ flowchart LR
 
 - **Whether a person played.** A score on the board is what those orders really make on that market, to the cent, but a program could have chosen them. The engine runs in the visitor's browser, and everyone can work out the day's market, so somebody could try it a thousand times first, or read out where the price is going. Only a market that the server keeps to itself and sends out second by second would prevent that, and then it would have to play along in every game.
 - **Who is who.** One game a day is a rule that the page keeps, for each browser. Somebody with two browsers has two games, and needs two nicknames.
-- **How many people there are.** In "beaten by 3 of 11 players", the wins are real, since every game is played again. But whether a player is new is only known to their browser, which could lie.
+- **How many people there are.** In "beaten by 3 of 11 people", the wins are real, since every game is played again. But whether a player is new is only known to their browser, which could lie.
 
 The games on a board are kept, so one that looks too good can be looked at, and deleted.
 

@@ -257,9 +257,10 @@ market.delete();
   }
 }
 
-// The bots on the day's board: everyone's page must find the same scores, and they must be what the bots' orders make.
+// The computer's players on the day's board: everyone's page must find the same scores, and they must be what the players'
+// orders make.
 {
-  const { playBots } = await import(pathToFileURL(resolve(siteDir, 'js/bots.js')).href);
+  const { BOT_COUNT, playBots } = await import(pathToFileURL(resolve(siteDir, 'js/bots.js')).href);
   const { DAILY_LEVEL, marketOf } = await import(pathToFileURL(resolve(siteDir, 'js/shared.js')).href);
   const play = (market) => {
     const games = playBots(tradematch, market);
@@ -275,8 +276,9 @@ market.delete();
   const days = ['2027-01-02', '2027-01-05', '2027-01-06', '2027-01-08'];
   for (const day of days) {
     const { bots, pauses } = play(marketOf(day));
-    if (bots.length !== 5 || !bots.every(({ bot, name }) => bot && name) || pauses !== 5 * 180) {
-      problems.push(`on ${day} ${bots.length} bots played, with ${pauses} pauses`);
+    if (bots.length !== BOT_COUNT || !bots.every(({ computer }) => computer) || pauses !== BOT_COUNT * 180
+      || new Set(bots.map(({ name }) => name)).size !== BOT_COUNT) {
+      problems.push(`on ${day} ${bots.length} players played, with ${pauses} pauses`);
     }
     if (JSON.stringify(play(marketOf(day)).bots) !== JSON.stringify(bots)) {
       problems.push(`on ${day} they did something else the second time`);
@@ -289,14 +291,15 @@ market.delete();
       won += Number(made > ai);
     }
   }
-  if (won === 0 || won === 5 * days.length) {
-    problems.push(`they won ${won} of ${5 * days.length} games`);
+  const games = BOT_COUNT * days.length;
+  if (won === 0 || won === games) {
+    problems.push(`they won ${won} of ${games} games`);
   }
   if (problems.length === 0) {
-    console.log(`[PASS] bots: their orders make the scores they claim, every time, and beat the AI in ${won} of ${5 * days.length} games`);
+    console.log(`[PASS] the computer's players: their orders make the scores they claim, every time, and beat the AI in ${won} of ${games} games`);
   } else {
     failures += 1;
-    console.log(`[FAIL] bots: ${problems.slice(0, 3).join('; ')}`);
+    console.log(`[FAIL] the computer's players: ${problems.slice(0, 3).join('; ')}`);
   }
 }
 

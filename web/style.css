@@ -42,6 +42,10 @@
   --fair: #c084fc;
   --vwap: #c3cedd;
   --ai: #fb923c;
+  --gold: #e6b84a;
+  --silver: #aeb9c8;
+  --bronze: #c98d5f;
+  --on-medal: #14100a;
   --grid: rgba(148, 163, 184, 0.11);
   --crosshair: rgba(226, 232, 240, 0.4);
   --shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 40px -14px rgba(0, 0, 0, 0.75);
@@ -81,6 +85,10 @@
   --fair: #9333ea;
   --vwap: #475569;
   --ai: #b93e0a;
+  --gold: #eec35a;
+  --silver: #c3ccd8;
+  --bronze: #dba67d;
+  --on-medal: #1c150b;
   --grid: rgba(15, 23, 42, 0.085);
   --crosshair: rgba(15, 23, 42, 0.32);
   --shadow-pop: 0 2px 6px rgba(15, 23, 42, 0.08), 0 16px 36px -12px rgba(15, 23, 42, 0.24);
@@ -2638,16 +2646,16 @@ kbd {
 .duel-start {
   display: grid;
   grid-template-areas:
-    "intro intro"
+    "intro daily"
     "free daily"
     "how daily"
     "notice notice";
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1.4fr) minmax(400px, 1fr);
   grid-template-rows: auto auto 1fr auto;
-  gap: 22px 20px;
-  width: min(1120px, 100%);
+  gap: 18px 20px;
+  width: min(1240px, 100%);
   margin: auto;
-  padding: 32px 16px;
+  padding: 24px 16px;
 }
 
 .duel-intro {
@@ -2655,10 +2663,10 @@ kbd {
 }
 
 .duel-intro h1 {
-  margin: 0 0 6px;
-  font-size: 28px;
+  margin: 0 0 4px;
+  font-size: 30px;
   font-weight: 700;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
@@ -2670,17 +2678,30 @@ kbd {
   text-wrap: pretty;
 }
 
-.duel-setup {
-  grid-area: free;
+.duel-start .panel {
   gap: 14px;
   padding: 18px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.duel-start .panel p {
+  margin: 0;
+  text-wrap: pretty;
 }
 
 .duel-start h2 {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.duel-setup {
+  grid-area: free;
 }
 
 .duel-levels {
@@ -2693,19 +2714,12 @@ kbd {
   border: 0;
 }
 
-.duel-levels legend {
-  margin-bottom: 10px;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 650;
-}
-
 .level-card {
   position: relative;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  gap: 4px;
-  padding: 14px 14px 14px 16px;
+  gap: 2px;
+  padding: 13px 10px 13px 16px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface-raised);
@@ -2740,27 +2754,29 @@ kbd {
 }
 
 .level-name {
+  color: var(--text);
   font-size: 16px;
   font-weight: 700;
 }
 
 .level-note {
-  color: var(--text-2);
   font-size: 13px;
   line-height: 1.4;
   text-wrap: balance;
 }
 
 .level-figure {
-  margin-top: 6px;
+  margin-top: 8px;
   color: var(--muted);
   font-size: 12.5px;
+  text-wrap: balance;
 }
 
 .level-figure b {
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 .level-people {
@@ -2772,62 +2788,62 @@ kbd {
   display: none;
 }
 
-.duel-go {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 18px;
-}
-
-.duel-go .submit,
+.duel-setup .submit,
 .duel-result .submit {
   position: static;
   background: var(--accent-strong);
   color: var(--on-accent);
 }
 
-.duel-go .submit {
-  min-width: 190px;
+.duel-setup .submit {
+  align-self: start;
+  min-width: 200px;
   min-height: 46px;
   font-size: 15px;
 }
 
-.duel-market {
-  margin: 0;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-/* The day's market, and its board. */
+/* The day's market, and its board. What it has room for depends on its own width, not on the window's. */
 .daily {
   grid-area: daily;
-  align-self: start;
-  gap: 12px;
-  padding: 18px;
-  color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.5;
+  container-type: inline-size;
+  outline-offset: -2px;
 }
 
 .daily header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
 }
 
-.daily p {
-  margin: 0;
-  text-wrap: pretty;
+.daily-status {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.daily > .button {
+#daily-note,
+#daily-entry {
+  grid-column: 1 / -1;
+}
+
+#daily-note.done {
+  color: var(--text);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+#daily-play {
+  grid-area: 1 / 2;
   justify-content: center;
   min-height: 44px;
+  padding: 0 16px;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 14px;
 }
 
-.daily > .button:disabled {
+#daily-play:disabled {
   opacity: 0.5;
 }
 
@@ -2835,84 +2851,239 @@ kbd {
   display: none;
 }
 
-#daily-mine {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.daily-board {
-  display: grid;
-  gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
-.daily-board h3 {
-  margin: 0;
-  color: var(--text);
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
+/* Its rows share the height there is, so that a board with few players fills its panel too. */
 #board {
+  flex: 1 0 auto;
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   table-layout: fixed;
 }
 
 #board th {
-  padding: 2px 6px;
+  height: 28px;
+  padding: 0 8px 5px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.3;
   text-align: left;
-}
-
-#board :is(th, td):first-child {
-  width: 34px;
-}
-
-#board .num {
-  width: 70px;
-  text-align: right;
+  vertical-align: bottom;
 }
 
 #board td {
-  padding: 5px 6px;
-  overflow: hidden;
+  height: 37px;
+  padding: 0 8px;
   border-top: 1px solid var(--border);
   white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-#board td:nth-child(2) {
-  color: var(--text);
-  font-weight: 600;
 }
 
 #board .rank {
+  width: 40px;
+  padding: 0 0 0 6px;
+}
+
+#board .rank b {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
   color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-#board .bot td:nth-child(2) {
-  color: var(--text-2);
-  font-weight: 500;
+#board .rank .medal-1,
+#board .rank .medal-2,
+#board .rank .medal-3 {
+  background: var(--gold);
+  color: var(--on-medal);
+  font-weight: 700;
 }
 
-#board .won {
+#board .rank .medal-2 {
+  background: var(--silver);
+}
+
+#board .rank .medal-3 {
+  background: var(--bronze);
+}
+
+#board .name {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.by-computer .icon {
+  width: 13px;
+  height: 13px;
+  margin-left: 7px;
+  color: var(--muted);
+  vertical-align: -1px;
+}
+
+#board .num {
+  width: 80px;
+  text-align: right;
+}
+
+#board .versus {
+  width: 42%;
+}
+
+/* The line between the bars, down the whole board, is where the AI finished. */
+#board td.versus {
+  background-image: linear-gradient(var(--border-strong), var(--border-strong));
+  background-position: calc(50% - 31px) 0;
+  background-size: 1px 100%;
+  background-repeat: no-repeat;
+}
+
+.versus div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px;
+  align-items: center;
+}
+
+.versus span {
+  justify-self: end;
+}
+
+.versus i {
+  position: relative;
+  height: 8px;
+}
+
+.versus i::before {
+  position: absolute;
+  top: 0;
+  right: 50%;
+  width: calc(50% * var(--part, 0));
+  height: 8px;
+  border-radius: 2px 0 0 2px;
+  background: var(--sell-fill);
+  opacity: 0.75;
+  content: "";
+}
+
+.versus.ahead i::before {
+  right: auto;
+  left: 50%;
+  border-radius: 0 2px 2px 0;
+  background: var(--buy-fill);
+  opacity: 1;
+}
+
+#board .ahead {
   color: var(--buy);
+  font-weight: 600;
 }
 
 #board .mine {
   background: var(--accent-soft);
 }
 
-.daily-next,
-.daily-bots {
+#board .below td {
+  border-top: 2px dashed var(--border-strong);
+}
+
+/* While the board loads, what will be written there is a gray bar. */
+#board[aria-busy="true"] td:not(.rank) span {
+  display: inline-block;
+  width: 52px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--hover);
+}
+
+#board[aria-busy="true"] .name span {
+  width: 84px;
+}
+
+/* Without a board, the reason stands where it would be. */
+#board[hidden] + #daily-away {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  min-height: 120px;
+  text-align: center;
+}
+
+.daily footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: auto;
   color: var(--muted);
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.daily footer .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+#daily-next {
+  margin-left: auto;
+}
+
+@container (max-width: 400px) {
+  #daily-play {
+    grid-area: auto / 1 / auto / -1;
+  }
+
+  #board .num {
+    width: 74px;
+    padding-left: 0;
+  }
+
+  #board .versus {
+    width: 78px;
+  }
+
+  #board .versus div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #board .versus i {
+    display: none;
+  }
+
+  #board td.versus {
+    background-image: none;
+  }
+}
+
+@container (max-width: 290px) {
+  #board {
+    font-size: 13px;
+  }
+
+  #board :is(th, td) {
+    padding-inline: 0 4px;
+  }
+
+  #board .rank {
+    width: 32px;
+  }
+
+  #board .num {
+    width: 62px;
+  }
+
+  #board .versus {
+    width: 66px;
+  }
 }
 
 .board-entry label {
@@ -2963,24 +3134,25 @@ kbd {
 
 .duel-how {
   grid-area: how;
-  color: var(--text-2);
-  font-size: 14px;
-  line-height: 1.55;
-}
-
-.duel-start .duel-how h2 {
-  margin-bottom: 6px;
 }
 
 .duel-how ul {
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 28px;
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.duel-how b {
+  color: var(--text);
+  font-weight: 650;
 }
 
 .duel-how p {
-  margin: 10px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 .duel-start > .duel-notice {
@@ -3516,7 +3688,7 @@ kbd {
 }
 
 /* On a narrower screen the day's market comes after free play, and the explanations after both. */
-@media (max-width: 1000px) {
+@media (max-width: 1040px) {
   .duel-start {
     grid-template-areas: "intro" "free" "daily" "how" "notice";
     grid-template-columns: minmax(0, 1fr);
@@ -3748,7 +3920,7 @@ kbd {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .duel-go .submit {
+  .duel-setup .submit {
     width: 100%;
   }
 
@@ -3920,6 +4092,14 @@ kbd {
 }
 
 @media (max-width: 520px) {
+  .duel-start .panel {
+    padding: 16px;
+  }
+
+  .duel-how ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .console {
     --console-pad: 12px;
   }

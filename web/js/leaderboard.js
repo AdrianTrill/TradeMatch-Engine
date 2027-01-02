@@ -1,16 +1,18 @@
 // The day's market and the leaderboard: what the server (leaderboard/) keeps of them, what this browser remembers, and
 // how they are shown. Without a server the day's market can still be played, and only its board is missing.
-import { playBots } from './bots.js';
-import { $, element, text } from './dom.js';
+import { BOT_COUNT, playBots } from './bots.js';
+import { $, element, icon, text } from './dom.js';
 import { grouped, money } from './format.js';
 import { dayOf, marketOf, untilTomorrow } from './shared.js';
 
 const SERVER = $('meta[name="leaderboard"]').content;  // its address, or nothing while there is none
 const PATIENCE = 10_000;  // milliseconds to wait for an answer
 const STALE = 120_000;  // milliseconds after which the board is asked for again
-const PLACES = 10;  // on the board: bots have those that no player has taken
-const BOTS_TIME = 4;  // milliseconds of a frame in which the bots may play, so that nothing on the page stutters
+const PLACES = 10;  // on the board: the computer's players have those that no person has taken
+const BOTS_TIME = 12;  // milliseconds of a frame in which they may play, so that nothing on the page stutters
 const AWAY = 'The leaderboard can’t be reached right now.';
+const RULES = 'Everyone plays the same three minutes against Medium, and only once. Play a few free games first.';
+const UPDATED = 'The game has just been updated. Reload this page in a few minutes to play the new one.';
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const ordinals = new Intl.PluralRules('en', { type: 'ordinal' });
@@ -18,7 +20,7 @@ const ENDINGS = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
 
 export const dateOf = (day) => date.format(new Date(day));
 const place = (number) => `${grouped(number)}${ENDINGS[ordinals.select(number)]}`;
-const people = (count) => `${grouped(count)} player${count === 1 ? '' : 's'}`;
+const people = (count) => `${grouped(count)} ${count === 1 ? 'person' : 'people'}`;
 const dollars = (cents) => money(Math.round(cents / 100) * 100).slice(0, -3);  // whole ones, which leave room for names
 
 // Something this browser remembers from one visit to the next, or for this visit only where storage is turned off.
@@ -118,7 +120,7 @@ export class Leaderboard {
     this.show();
   }
 
-  // Called on every frame while the start screen shows.
+  // Called on every frame while the start screen or a result shows.
   tick() {
     if (this.on) {
       this.stepBots();
@@ -128,15 +130,16 @@ export class Leaderboard {
     }
     const minutes = Math.ceil(untilTomorrow(this.now) / 60_000);
     const hours = Math.floor(minutes / 60);
-    text($('#daily-next'), `The next one starts in ${hours > 0 ? `${hours} h ` : ''}${minutes % 60} min.`);
+    text($('#daily-next'), `Next market in ${hours > 0 ? `${hours} h ` : ''}${minutes % 60} min`);
   }
 
-  // Has the bots play the day's market, a little in every frame.
+  // Has the computer's players play the day's market, a little in every frame.
   stepBots() {
     if (this.bots.day !== this.day) {
       this.bots.games?.return();
       this.bots = { day: this.day, games: playBots(this.tradematch, marketOf(this.day)), scores: [] };
       this.asked = -Infinity;  // the board is another day's too
+      this.show();
     }
     for (const end = performance.now() + BOTS_TIME; this.bots.games !== null && performance.now() < end;) {
       const { done, value } = this.bots.games.next();
@@ -194,11 +197,10 @@ export class Leaderboard {
     button.disabled = true;
     this.complain('');
     try {
-      const { name, place: rank, players } = await this.ask('/today', { build, day, record, name: nickname });
+      const { name } = await this.ask('/today', { build, day, record, name: nickname });
       this.nickname.value = name;
       this.daily.value = { ...this.daily.value, name };
       this.form.hidden = true;
-      text($('#result-place'), `You are ${place(rank)} of ${people(players)} on the board.`);
       await this.refresh();
     } catch (error) {
       this.complain(error instanceof Refused ? error.message
@@ -219,37 +221,60 @@ export class Leaderboard {
 
   // Showing -------------------------------------------------------------------------------------------------------------
 
-  // Brings the start screen up to date.
+  // Whether the board can be shown: the server has answered, and the computer's players are done.
+  get ready() {
+    return this.state !== null && this.bots.day === this.day && this.bots.games === null;
+  }
+
+  // Who is on the board, the best first: the ten best people and, on the places they leave, the computer's players. Who
+  // plays here has a row of their own even further down.
+  get rows() {
+    const { mine, state: { board, place: own } } = this;
+    const taken = new Set(board.top.map(({ name }) => name.toLowerCase()));
+    const computers = this.bots.scores.filter(({ name }) => !taken.has(name.toLowerCase()))
+      .slice(0, Math.max(PLACES - board.top.length, 0));
+    const all = [...board.top, ...computers].sort((one, other) => other.made - one.made);
+    const rows = all.map((entry) => ({
+      ...entry,
+      rank: 1 + all.filter(({ made }) => made > entry.made).length,
+      mine: !entry.computer && entry.name === mine?.name,
+    }));
+    return mine?.name && own && board.players > PLACES && !rows.some((row) => row.mine)
+      ? [...rows, { ...mine, rank: own, mine: true }] : rows;
+  }
+
+  // Brings the start screen up to date, and the place on a result.
   show() {
-    const { mine, on, state, failed } = this;
-    text($('#daily-date'), dateOf(this.day));
+    const { mine, on, state, failed, ready } = this;
+    const players = state?.board.players ?? 0;
+    const rows = ready ? this.rows : [];
+    const own = rows.find((row) => row.mine);
+    const standing = own && `${place(own.rank)}${players > PLACES ? ` of ${people(players)}` : ' on the board'}`;
+    const outdated = on && state !== null && state.build !== this.build;
+
+    text($('#daily-title'), on ? 'Today’s leaderboard' : 'Today’s market');
+    text($('#daily-status'), `${dateOf(this.day)}${!on || state === null ? ''
+      : players > 0 ? ` · ${people(players)} so far` : ' · be the first to play'}`);
     $('#daily-play').hidden = mine !== null;
-    $('#daily-note').hidden = mine !== null;
-    $('#daily-mine').hidden = mine === null;
-    const { top, players } = state?.board ?? { top: [], players: 0 };
-    text($('#daily-mine'), mine === null ? '' : !mine.record
+    $('#daily-play').disabled = outdated;
+    $('#daily-note').classList.toggle('done', mine !== null);
+    text($('#daily-note'), mine === null ? (outdated ? UPDATED : RULES) : !mine.record
       ? 'You left today’s market before the end, and everyone gets one game on it.'
-      : `You made ${money(mine.made)} today${mine.name && state?.place ? `, ${place(state.place)} of ${people(players)}` : ''}.`);
+      : `You made ${money(mine.made)} today${standing ? `, ${standing}` : ''}.`);
+    text($('#result-place'), !mine?.name ? '' : standing ? `You are ${standing}.` : 'Your score is on the board.');
     if (!$('#duel-start').hidden) {
       $('#daily-entry').append(this.form);
       this.form.hidden = !on || !mine?.record?.length || mine.name !== undefined;
     }
 
-    $('#daily-board').hidden = !on;
+    $('#board').hidden = !on || (failed && state === null);
+    $('#board').setAttribute('aria-busy', String(!ready));
+    const furthest = Math.max(...rows.map(({ made, ai }) => Math.abs(made - ai)));
+    $('#board tbody').replaceChildren(...ready ? rows.map((row) => this.row(row, furthest))
+      : Array.from({ length: BOT_COUNT }, (_, index) => this.row({ rank: index + 1 })));
+    $('#daily-computers').hidden = !rows.some(({ computer }) => computer);
+    $('#daily-away').hidden = !on || !failed;
     $('#duel-counted').hidden = !on;
-    $('#daily-retry').hidden = !failed;
-    const outdated = on && state !== null && state.build !== this.build;
-    $('#daily-play').disabled = outdated;
-    const bots = state === null ? [] : this.bots.scores.slice(0, Math.max(PLACES - top.length, 0));
-    const rows = [...top.map((entry, index) => ({ ...entry, place: index + 1 })), ...bots]
-      .sort((one, other) => other.made - one.made);
-    text($('#daily-players'), failed ? AWAY : state === null ? 'One moment…' : outdated
-      ? 'The game has just been updated. Reload this page in a few minutes to play the new one.'
-      : `${players > 0 ? `${people(players)} so far.` : bots.length > 0 ? 'Only bots so far. You could be the first person.'
-        : 'Nobody is on it yet. You could be first.'}${rows.some(({ made, ai }) => made > ai) ? ' Green scores beat the AI.' : ''}`);
-    $('#daily-bots').hidden = bots.length === 0;
-    $('#board').hidden = rows.length === 0;
-    $('#board tbody').replaceChildren(...rows.map((entry) => this.row(entry, !entry.bot && entry.name === mine?.name)));
 
     for (const node of document.querySelectorAll('[data-people]')) {
       const { players: played, winners } = state?.levels[node.dataset.people] ?? { players: 0 };
@@ -257,13 +282,25 @@ export class Leaderboard {
     }
   }
 
-  row({ bot, place: rank, name, made, ai }, mine) {
-    const row = element('tr', bot ? 'bot' : mine ? 'mine' : '');
-    for (const [className, words] of [['rank', bot ? 'bot' : rank], ['', name], [`num ${made > ai ? 'won' : ''}`, dollars(made)],
-      ['num', dollars(ai)]]) {
-      const cell = element('td', className);
-      cell.textContent = words;  // never as HTML, whatever somebody called themselves
-      row.append(cell);
+  // A row of the board, or while it loads, an empty one. The bar says how far ahead of the AI somebody finished, or how
+  // far behind, next to the one who was the `furthest` from it.
+  row({ rank, name = '', made, ai, computer, mine }, furthest) {
+    const row = element('tr', `${mine ? 'mine' : ''}${rank > PLACES ? ' below' : ''}`);
+    const lead = made - ai;
+    row.append(element('td', 'rank', `<b class="medal-${rank}">${grouped(rank)}</b>`), element('td', 'name', '<span></span>'),
+      element('td', 'num', '<span></span>'), element('td', `num versus ${lead > 0 ? 'ahead' : 'behind'}`, '<div><i></i><span></span></div>'));
+    if (made !== undefined) {
+      const [player, sum, versus] = row.querySelectorAll('span');
+      player.textContent = name;  // never as HTML, whatever somebody called themselves
+      player.title = name;
+      if (computer) {
+        player.after(element('span', 'by-computer', `${icon('computer')}<span class="visually-hidden">, played by the computer</span>`));
+      } else if (mine) {
+        player.after(element('span', 'visually-hidden', ', you'));
+      }
+      sum.textContent = dollars(made);
+      versus.textContent = dollars(lead);
+      row.querySelector('i').style.setProperty('--part', (Math.abs(lead) / Math.max(furthest, 1)).toFixed(3));
     }
     return row;
   }

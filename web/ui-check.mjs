@@ -11,6 +11,7 @@ import puppeteer from 'puppeteer-core';
 import { loadEngine } from '../leaderboard/engine.mjs';
 import { memoryStore, serve } from '../leaderboard/local.mjs';
 import { createServer } from '../leaderboard/server.mjs';
+import { BOT_COUNT } from './js/bots.js';
 import { dayOf, marketOf } from './js/shared.js';
 
 const args = process.argv.slice(2);
@@ -24,7 +25,8 @@ if (!siteDir || siteDir.startsWith('--')) {
 // The site, served as GitHub Pages would serve it, with a leaderboard of its own that starts out empty. `broken` makes it
 // fail, as when it can't be reached, and `updated` makes it say that it runs another build of the engine than the page.
 const engine = await loadEngine(pathToFileURL(`${resolve(siteDir)}/`));
-const leaderboard = createServer({ engine, store: memoryStore() });
+const store = memoryStore();
+const leaderboard = createServer({ engine, store });
 let broken = false;
 let updated = false;
 const { site, server } = await serve(siteDir, {
@@ -491,25 +493,38 @@ await check('a duel ends with a verdict that adds up, a result to share, and a r
   await page.goto(`${site}${link.search}`, { waitUntil: 'load' });
   await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
   expect((await read('#duel-market')).includes(market), 'the link should open the market it was shared from');
-  expect(/^Beaten by [01] of 1 player$/.test(await read('[data-people="medium"]')), 'both games should be counted, for one '
-    + `player: ${await read('[data-people="medium"]')}`);
+  await page.waitForSelector('#board[aria-busy="false"]', { timeout: 20_000 });
+  expect(/^Beaten by [01] of 1 person$/.test(await read('[data-people="medium"]')), 'both games should be counted, for one '
+    + `person: ${await read('[data-people="medium"]')}`);
   await page.click('.view-tab[data-view="market"]');
   return verdict;
 });
 
+// The day's board once it has loaded: who is on it, whether they are the computer's, and what they made.
+const visitBoard = async () => {
+  await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
+  await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
+  await page.waitForSelector('#board[aria-busy="false"]', { timeout: 20_000 });
+};
+const dollars = (money) => Number(money.replace('−', '-').replace(/[+$,]/g, ''));
+const readBoard = async () => (await page.$$eval('#board tbody tr', (rows) => rows.map((row) => ({
+  rank: Number(row.querySelector('.rank').textContent),
+  name: row.querySelector('.name span').textContent,  // without what only a screen reader says
+  computer: row.querySelector('.by-computer .icon') !== null && row.querySelector('.name').textContent.endsWith(', played by the computer'),
+  mine: row.classList.contains('mine'),
+  made: row.querySelector('.num').textContent,
+  versus: row.querySelector('.versus').textContent,
+})))).map((row) => ({ ...row, made: dollars(row.made), versus: dollars(row.versus) }));
+
 await check('the day’s market is played once, and its game goes on the board under a nickname', async () => {
-  const visit = async () => {
-    await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
-    await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
-    await sleep(300);
-  };
-  const rows = () => page.$$eval('#board tbody tr', (all) => all.map((row) => [...row.children].map((cell) => cell.textContent)));
-  await visit();
-  await page.waitForSelector('#daily-bots:not([hidden])', { timeout: 20_000 });
-  const bots = await rows();
-  expect(bots.length === 5 && bots.every(([place]) => place === 'bot') && (await read('#daily-players')).startsWith('Only bots so far.'),
-    `a board without players should have its bots, shown as such: ${await read('#daily')}`);
-  expect(/starts in (\d+ h )?\d+ min/.test(await read('#daily-next')), `the next market: ${await read('#daily-next')}`);
+  await visitBoard();
+  const before = await readBoard();
+  expect(before.length === BOT_COUNT && before.every(({ computer, mine }) => computer && !mine)
+    && (await read('#daily-status')).endsWith('be the first to play'),
+    `a board without people should have the computer's players, marked as such: ${JSON.stringify(before)} ${await read('#daily-status')}`);
+  expect(!(await page.$eval('#daily-computers', (node) => node.hidden)) && (await read('#daily-computers')) === 'Played by the computer',
+    'the mark should be explained');
+  expect(/^Next market in (\d+ h )?\d+ min$/.test(await read('#daily-next')), `the next market: ${await read('#daily-next')}`);
   await screenshot('daily');
   await page.click('#daily-play');
   await wind(3);
@@ -536,22 +551,44 @@ await check('the day’s market is played once, and its game goes on the board u
   expect((await enter('Ana')).includes('can’t be reached'), `with the leaderboard away: ${await read('#nickname-error')}`);
   broken = false;
   expect((await enter('<b>')).includes('letters and digits'), `a name with a tag in it: ${await read('#nickname-error')}`);
-  expect((await enter('Ana')) === '' && (await read('#result-place')) === 'You are 1st of 1 player on the board.', await read('#duel-result'));
+  const named = before[2].name.toLowerCase();  // like one of the computer's players, who then has to leave
+  expect((await enter(named)) === '', await read('#duel-result'));
+  const standing = /^You are (\d+)(st|nd|rd|th) on the board\.$/.exec(await read('#result-place'));
   await screenshot('daily-result');
   await page.click('#duel-fresh');
   await sleep(300);
-  const board = await rows();
-  const dollars = (money) => Number(money.replace('−', '-').replace(/[+$,]/g, ''));
-  const players = board.filter(([place]) => place !== 'bot');
-  expect(board.length === 6 && players.length === 1 && players[0].slice(0, 2).join() === '1,Ana'
-    && Math.abs(dollars(players[0][2]) - dollars(mine)) <= 0.5, `the board: ${board}`);
-  expect(board.every(([, , made], index) => index === 0 || dollars(made) <= dollars(board[index - 1][2])), `the best first: ${board}`);
-  await visit();
-  expect(await page.$eval('#daily-play', (button) => button.hidden) && (await read('#daily-mine')) === `You made ${mine} today, 1st of 1 player.`,
-    `after a reload: ${await read('#daily')}`);
+  expect(await page.evaluate(() => document.activeElement.id) === 'daily', 'the way back should lead to the board');
+  const board = await readBoard();
+  const own = board.filter((row) => row.mine);
+  expect(board.length === BOT_COUNT && own.length === 1 && own[0].name === named && !own[0].computer
+    && Math.abs(own[0].made - dollars(mine)) <= 0.5 && board.filter(({ computer }) => computer).length === BOT_COUNT - 1,
+    `the board: ${JSON.stringify(board)}`);
+  expect(board.every(({ rank, made }) => rank === 1 + board.filter((other) => other.made > made).length)
+    && board.every(({ made }, index) => index === 0 || made <= board[index - 1].made), `the best first: ${JSON.stringify(board)}`);
+  expect(own[0].rank === Number(standing?.[1]), `the result said ${standing?.[0]}, and the board ${own[0].rank}`);
+  await visitBoard();
+  expect(await page.$eval('#daily-play', (button) => button.hidden)
+    && (await read('#daily-note')) === `You made ${mine} today, ${standing[1]}${standing[2]} on the board.`
+    && (await read('#daily-status')).endsWith('1 person so far'), `after a reload: ${await read('#daily')}`);
   forgive();
   await page.click('.view-tab[data-view="market"]');
   return mine;
+});
+
+await check('a full board has only people on it, and whoever plays here finds themselves further down', async () => {
+  const today = dayOf(Date.now());
+  for (let index = 0; index < 11; index += 1) {
+    store.enter(today, { name: `Player ${index}`, made: 900_000 - index * 1_000, ai: 50_000, record: String(index) });
+  }
+  await visitBoard();
+  const board = await readBoard();
+  expect(board.length === 11 && !board.some(({ computer }) => computer) && await page.$eval('#daily-computers', (node) => node.hidden),
+    `ten people and me: ${JSON.stringify(board)}`);
+  expect(board[10].mine && board[10].rank === 12 && board.slice(0, 10).every(({ rank, mine }, index) => rank === index + 1 && !mine),
+    `I come after eleven others: ${JSON.stringify(board[10])}`);
+  expect((await read('#daily-note')).endsWith(', 12th of 12 people.'), await read('#daily-note'));
+  await screenshot('daily-full');
+  await page.click('.view-tab[data-view="market"]');
 });
 
 await check('leaving the day’s market uses it up, and without a leaderboard the rest works', async () => {
@@ -560,19 +597,17 @@ await check('leaving the day’s market uses it up, and without a leaderboard th
   await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
   await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
   await sleep(300);
-  expect((await read('#daily-players')).includes('can’t be reached') && await page.$eval('#daily-retry', (button) => !button.hidden),
-    `with the leaderboard away: ${await read('#daily-board')}`);
+  expect(await page.$eval('#daily-away', (node) => !node.hidden) && await page.$eval('#board', (node) => node.hidden),
+    `with the leaderboard away: ${await read('#daily')}`);
   broken = false;
   updated = true;
   await page.click('#daily-retry');
   await sleep(300);
-  expect((await read('#daily-players')).includes('has just been updated') && await page.$eval('#daily-play', (button) => button.disabled),
+  expect((await read('#daily-note')).includes('has just been updated') && await page.$eval('#daily-play', (button) => button.disabled),
     `nobody should use up their game on an engine the leaderboard no longer has: ${await read('#daily')}`);
   updated = false;
-  await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
-  await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
-  await sleep(300);
-  expect((await read('#daily-players')).startsWith('1 player so far.'), `after another try: ${await read('#daily-players')}`);
+  await visitBoard();
+  expect((await read('#daily-status')).endsWith('12 people so far'), `after another try: ${await read('#daily-status')}`);
   await page.click('#daily-play');
   await wind(3);
   await page.waitForSelector('#duel-board[data-stage="playing"]', { timeout: 5_000 });
@@ -580,7 +615,7 @@ await check('leaving the day’s market uses it up, and without a leaderboard th
   await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
   await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
   await sleep(300);
-  expect(await page.$eval('#daily-play', (button) => button.hidden) && (await read('#daily-mine')).startsWith('You left today’s market'),
+  expect(await page.$eval('#daily-play', (button) => button.hidden) && (await read('#daily-note')).startsWith('You left today’s market'),
     `after leaving: ${await read('#daily')}`);
   forgive();
   await page.click('.view-tab[data-view="market"]');
