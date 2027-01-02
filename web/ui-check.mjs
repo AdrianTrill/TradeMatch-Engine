@@ -500,25 +500,29 @@ await check('a duel ends with a verdict that adds up, a result to share, and a r
   return verdict;
 });
 
-// The day's board once it has loaded: who is on it, whether they are the computer's, and what they made.
+// The day's board once everyone has come in: who is on it, whether they are the computer's, and what they made. The first
+// three are on the podium.
 const visitBoard = async () => {
   await page.goto(`${site}?view=duel`, { waitUntil: 'load' });
   await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
   await page.waitForSelector('#board[aria-busy="false"]', { timeout: 20_000 });
+  await page.waitForSelector('#daily:not(.entering)', { timeout: 20_000 });
 };
 const dollars = (money) => Number(money.replace('−', '-').replace(/[+$,]/g, ''));
-const readBoard = async () => (await page.$$eval('#board tbody tr', (rows) => rows.map((row) => ({
-  rank: Number(row.querySelector('.rank').textContent),
+const readBoard = async () => (await page.$$eval('#podium li, #board tbody tr', (rows) => rows.map((row) => ({
+  rank: Number(row.querySelector('.medal, .rank').textContent),
   name: row.querySelector('.name span').textContent,  // without what only a screen reader says
   computer: row.querySelector('.by-computer .icon') !== null && row.querySelector('.name').textContent.endsWith(', played by the computer'),
   mine: row.classList.contains('mine'),
-  made: row.querySelector('.num').textContent,
-  versus: row.querySelector('.versus').textContent,
+  made: row.querySelector('.made, .num').textContent,
+  versus: row.querySelector('.stand b, .versus span').textContent,
 })))).map((row) => ({ ...row, made: dollars(row.made), versus: dollars(row.versus) }));
 
 await check('the day’s market is played once, and its game goes on the board under a nickname', async () => {
   await visitBoard();
   const before = await readBoard();
+  expect((await page.$$eval('#podium li', (places) => places.map(({ className }) => className).join())) === 'place-1,place-2,place-3'
+    && await page.$('#podium .place-1 .crown') !== null, 'three should be on the podium, and the first have the crown');
   expect(before.length === BOT_COUNT && before.every(({ computer, mine }) => computer && !mine)
     && (await read('#daily-status')).endsWith('be the first to play'),
     `a board without people should have the computer's players, marked as such: ${JSON.stringify(before)} ${await read('#daily-status')}`);
@@ -558,6 +562,8 @@ await check('the day’s market is played once, and its game goes on the board u
   await page.click('#duel-fresh');
   await sleep(300);
   expect(await page.evaluate(() => document.activeElement.id) === 'daily', 'the way back should lead to the board');
+  expect(await page.$eval('#daily', (panel) => panel.classList.contains('entering')), 'where everyone comes in again');
+  await page.waitForSelector('#daily:not(.entering)', { timeout: 20_000 });
   const board = await readBoard();
   const own = board.filter((row) => row.mine);
   expect(board.length === BOT_COUNT && own.length === 1 && own[0].name === named && !own[0].computer
@@ -619,6 +625,34 @@ await check('leaving the day’s market uses it up, and without a leaderboard th
     `after leaving: ${await read('#daily')}`);
   forgive();
   await page.click('.view-tab[data-view="market"]');
+});
+
+await check('whoever beats the AI gets paper in the air, unless they have asked for less motion', async () => {
+  const win = async () => {
+    await page.goto(`${site}?view=duel&level=easy&market=343`, { waitUntil: 'load' });  // where the price only rises
+    await page.waitForSelector('#duel-start:not([hidden])', { timeout: 20_000 });
+    await page.click('#duel-play');
+    await wind(3);
+    await page.waitForSelector('#duel-board[data-stage="playing"]', { timeout: 5_000 });
+    await page.click('.trade-button.buy');
+    await wind(181);
+    await wind(3);
+    await page.waitForSelector('#duel-result:not([hidden])', { timeout: 10_000 });
+    return read('#duel-verdict');
+  };
+  const verdict = await win();
+  expect(verdict.startsWith('You beat the AI') && await page.$('canvas.paper') !== null, `no paper for this: ${verdict}`);
+  await wind(4);
+  await sleep(300);
+  expect(await page.$('canvas.paper') === null, 'the paper should be gone after a while');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await win();
+  expect(await page.$('canvas.paper') === null, 'with less motion, there should be no paper');
+  await visitBoard();
+  expect((await readBoard()).length > BOT_COUNT && await page.evaluate(() => document.getAnimations().length === 0), 'nor anything else that moves');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  await page.click('.view-tab[data-view="market"]');
+  return verdict;
 });
 
 await check('the command line plays an example in color, and completes commands', async () => {

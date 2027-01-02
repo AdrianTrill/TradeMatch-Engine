@@ -51,6 +51,8 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 8.5V7a2.5 2.5 0 0 0-2.5-2.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-clear" viewBox="0 0 24 24"><path d="M5 7h14M10 4.5h4M7 7l.8 11a2 2 0 0 0 2 1.9h4.4a2 2 0 0 0 2-1.9L17 7M10.5 10.5v6M13.5 10.5v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M2.6 7.2 7.5 11 12 3.8l4.5 7.2 4.9-3.8-2.1 11.3H4.7z" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-computer" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 20h7M12 16v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V4M8 7.6 12 3.6l4 4M7.5 11H6.8A1.8 1.8 0 0 0 5 12.8v5.4A1.8 1.8 0 0 0 6.8 20h10.4a1.8 1.8 0 0 0 1.8-1.8v-5.4a1.8 1.8 0 0 0-1.8-1.8h-.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
@@ -332,7 +334,7 @@
               <span class="level-people" data-people="hard"></span>
             </label>
           </fieldset>
-          <button type="submit" class="submit" id="duel-play">Start the duel</button>
+          <button type="submit" class="submit" id="duel-play">Start the duel<svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
         </form>
         <section class="panel daily" id="daily" tabindex="-1" aria-labelledby="daily-title">
           <header>
@@ -344,6 +346,7 @@
             <button type="button" class="button" id="daily-play">Play today’s market</button>
             <div id="daily-entry"></div>
           </header>
+          <ol class="podium" id="podium"></ol>
           <table id="board">
             <thead><tr><th scope="col" class="rank"><span class="visually-hidden">Place</span></th><th scope="col">Player</th><th scope="col" class="num">Made</th><th scope="col" class="num versus">Against the AI</th></tr></thead>
             <tbody></tbody>

@@ -2724,11 +2724,16 @@ kbd {
   border-radius: var(--radius);
   background: var(--surface-raised);
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.2s var(--ease);
 }
 
 .level-card:hover {
   border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.level-card:active {
+  transform: none;
 }
 
 .level-card:has(input:checked) {
@@ -2796,16 +2801,29 @@ kbd {
 }
 
 .duel-setup .submit {
+  display: flex;
+  align-items: center;
   align-self: start;
+  justify-content: center;
+  gap: 8px;
   min-width: 200px;
   min-height: 46px;
   font-size: 15px;
 }
 
-/* The day's market, and its board. What it has room for depends on its own width, not on the window's. */
+.duel-setup .submit .icon {
+  width: 18px;
+  height: 18px;
+  transition: transform 0.2s var(--ease);
+}
+
+.duel-setup .submit:hover .icon {
+  transform: translateX(4px);
+}
+
+/* The day's market, and its board. */
 .daily {
   grid-area: daily;
-  container-type: inline-size;
   outline-offset: -2px;
 }
 
@@ -2851,6 +2869,138 @@ kbd {
   display: none;
 }
 
+/* The first three, each on a stand of their own height. */
+.podium {
+  display: grid;
+  flex: none;
+  align-items: end;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: -6px 0 -8px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  list-style: none;
+}
+
+.podium li {
+  --medal: var(--gold);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  order: 2;
+  justify-items: center;
+}
+
+.podium .place-2 {
+  --medal: var(--silver);
+  order: 1;
+}
+
+.podium .place-3 {
+  --medal: var(--bronze);
+  order: 3;
+}
+
+.podium .crown {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 1px;
+  color: var(--gold);
+}
+
+.podium .medal {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 4px 0 8px;
+  border-radius: 50%;
+  outline: 3px solid color-mix(in srgb, var(--medal) 32%, transparent);
+  background: var(--medal);
+  color: var(--on-medal);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.podium .name {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.podium .name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.podium .made {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.podium .stand {
+  width: 100%;
+  height: 40px;
+  margin-top: 8px;
+  padding-top: 7px;
+  overflow: hidden;
+  border-top: 3px solid var(--medal);
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--medal) 20%, var(--surface));
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.podium .stand b {
+  font-weight: 650;
+}
+
+.podium .stand .ahead {
+  color: var(--buy);
+}
+
+.podium .place-1 .medal {
+  width: 42px;
+  height: 42px;
+  font-size: 20px;
+}
+
+.podium .place-1 .name {
+  font-size: 15px;
+}
+
+.podium .place-1 .made {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.podium .place-1 .stand {
+  height: 58px;
+  padding-top: 10px;
+}
+
+.podium .place-3 .stand {
+  height: 28px;
+  padding-top: 3px;
+}
+
+.podium .mine .name {
+  margin-bottom: 3px;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 /* Its rows share the height there is, so that a board with few players fills its panel too. */
 #board {
   flex: 1 0 auto;
@@ -2880,35 +3030,12 @@ kbd {
 }
 
 #board .rank {
-  width: 40px;
-  padding: 0 0 0 6px;
-}
-
-#board .rank b {
-  display: grid;
-  place-items: center;
-  width: 23px;
-  height: 23px;
-  border-radius: 50%;
+  width: 34px;
+  padding-right: 4px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
-}
-
-#board .rank .medal-1,
-#board .rank .medal-2,
-#board .rank .medal-3 {
-  background: var(--gold);
-  color: var(--on-medal);
-  font-weight: 700;
-}
-
-#board .rank .medal-2 {
-  background: var(--silver);
-}
-
-#board .rank .medal-3 {
-  background: var(--bronze);
+  text-align: center;
 }
 
 #board .name {
@@ -2958,7 +3085,7 @@ kbd {
   height: 8px;
 }
 
-.versus i::before {
+.versus b {
   position: absolute;
   top: 0;
   right: 50%;
@@ -2967,15 +3094,16 @@ kbd {
   border-radius: 2px 0 0 2px;
   background: var(--sell-fill);
   opacity: 0.75;
-  content: "";
+  transform-origin: right;
 }
 
-.versus.ahead i::before {
+.versus.ahead b {
   right: auto;
   left: 50%;
   border-radius: 0 2px 2px 0;
   background: var(--buy-fill);
   opacity: 1;
+  transform-origin: left;
 }
 
 #board .ahead {
@@ -2983,7 +3111,12 @@ kbd {
   font-weight: 600;
 }
 
-#board .mine {
+#board[aria-busy="false"] tbody tr:hover {
+  background: var(--hover);
+}
+
+#board tbody .mine,
+#board[aria-busy="false"] tbody .mine:hover {
   background: var(--accent-soft);
 }
 
@@ -3015,6 +3148,77 @@ kbd {
   text-align: center;
 }
 
+/* While the board loads, the podium is only its stands, without a color. */
+.podium:has(+ [aria-busy="true"]) .stand {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+.podium:has(+ [aria-busy="true"]) :is(.crown, .medal) {
+  visibility: hidden;
+}
+
+/* Everyone comes in: the podium rises out of the ground, the third first and the winner last, who then gets the crown. */
+.entering .podium li {
+  animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+
+.entering .podium .place-2 {
+  animation-delay: 0.13s;
+}
+
+.entering .podium .place-1 {
+  animation-delay: 0.28s;
+}
+
+.entering .podium .crown {
+  animation: crown 0.55s cubic-bezier(0.3, 1.7, 0.5, 1) 0.85s both;
+}
+
+.entering #board tbody td {
+  animation: row-in 0.4s var(--ease) calc(0.5s + var(--index) * 55ms) both;
+}
+
+.entering #board tbody .mine {
+  animation: mine-in 0.9s ease-out 1.1s backwards;
+}
+
+.entering .versus b {
+  animation: bar-in 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) calc(0.65s + var(--index) * 55ms) both;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes crown {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) rotate(-16deg);
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes mine-in {
+  from {
+    background-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+}
+
+@keyframes bar-in {
+  from {
+    transform: scaleX(0);
+  }
+}
+
 .daily footer {
   display: flex;
   flex-wrap: wrap;
@@ -3037,7 +3241,24 @@ kbd {
   margin-left: auto;
 }
 
-@container (max-width: 400px) {
+@media (max-width: 470px) {
+  .podium {
+    gap: 6px;
+    padding: 0;
+  }
+
+  .podium .made {
+    font-size: 16px;
+  }
+
+  .podium .place-1 .made {
+    font-size: 19px;
+  }
+
+  .podium .stand {
+    font-size: 12px;
+  }
+
   #daily-play {
     grid-area: auto / 1 / auto / -1;
   }
@@ -3048,7 +3269,11 @@ kbd {
   }
 
   #board .versus {
-    width: 78px;
+    width: 84px;
+  }
+
+  #board th.versus {
+    text-wrap: balance;
   }
 
   #board .versus div {
@@ -3064,7 +3289,15 @@ kbd {
   }
 }
 
-@container (max-width: 290px) {
+@media (max-width: 356px) {
+  .podium {
+    gap: 4px;
+  }
+
+  .podium .stand {
+    font-size: 10.5px;
+  }
+
   #board {
     font-size: 13px;
   }
@@ -3553,6 +3786,7 @@ kbd {
 }
 
 .duel-result h2 {
+  animation: dialog-in 0.45s var(--ease);
   margin: 0;
   font-size: 24px;
   font-weight: 750;
@@ -3597,12 +3831,21 @@ kbd {
   margin: 0;
 }
 
+/* They turn up one after another, as the game went. */
 .result-squares i {
   flex: 1;
   max-width: 22px;
+  animation: square-in 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) calc(0.25s + var(--index) * 45ms) both;
   aspect-ratio: 1;
   border-radius: 3px;
   background: var(--border-strong);
+}
+
+@keyframes square-in {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
 }
 
 .result-squares .you {
@@ -3688,7 +3931,7 @@ kbd {
 }
 
 /* On a narrower screen the day's market comes after free play, and the explanations after both. */
-@media (max-width: 1040px) {
+@media (max-width: 1100px) {
   .duel-start {
     grid-template-areas: "intro" "free" "daily" "how" "notice";
     grid-template-columns: minmax(0, 1fr);
@@ -4310,6 +4553,29 @@ kbd {
 @media (pointer: coarse) and (min-width: 861px) and (max-width: 1279px) {
   .workspace {
     grid-template-rows: 460px 780px 360px 280px;
+  }
+}
+
+/* The paper thrown for somebody who has beaten the AI: js/motion.js. */
+.paper {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* One screen of the duel gives way to the next. */
+.duel-start,
+.duel-board {
+  animation: screen-in 0.35s var(--ease);
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 

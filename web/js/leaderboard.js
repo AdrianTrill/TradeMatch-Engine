@@ -3,12 +3,15 @@
 import { BOT_COUNT, playBots } from './bots.js';
 import { $, element, icon, text } from './dom.js';
 import { grouped, money } from './format.js';
+import { countUp } from './motion.js';
 import { dayOf, marketOf, untilTomorrow } from './shared.js';
 
 const SERVER = $('meta[name="leaderboard"]').content;  // its address, or nothing while there is none
 const PATIENCE = 10_000;  // milliseconds to wait for an answer
 const STALE = 120_000;  // milliseconds after which the board is asked for again
 const PLACES = 10;  // on the board: the computer's players have those that no person has taken
+const PODIUM = 3;  // of them on the podium
+const ENTRANCE = 2_200;  // milliseconds until everyone has come in
 const BOTS_TIME = 12;  // milliseconds of a frame in which they may play, so that nothing on the page stutters
 const AWAY = 'The leaderboard can’t be reached right now.';
 const RULES = 'Everyone plays the same three minutes against Medium, and only once. Play a few free games first.';
@@ -22,6 +25,18 @@ export const dateOf = (day) => date.format(new Date(day));
 const place = (number) => `${grouped(number)}${ENDINGS[ordinals.select(number)]}`;
 const people = (count) => `${grouped(count)} ${count === 1 ? 'person' : 'people'}`;
 const dollars = (cents) => money(Math.round(cents / 100) * 100).slice(0, -3);  // whole ones, which leave room for names
+
+// Writes somebody's name, with a mark if the computer plays them. It is never read as HTML, whatever they called
+// themselves.
+function sign(node, { name, computer, mine }) {
+  node.textContent = name;
+  node.title = name;
+  if (computer) {
+    node.after(element('span', 'by-computer', `${icon('computer')}<span class="visually-hidden">, played by the computer</span>`));
+  } else if (mine) {
+    node.after(element('span', 'visually-hidden', ', you'));
+  }
+}
 
 // Something this browser remembers from one visit to the next, or for this visit only where storage is turned off.
 class Remembered {
@@ -56,6 +71,12 @@ export class Leaderboard {
     this.tradematch = tradematch;
     this.build = build;
     this.bots = { day: null, games: null, scores: [] };  // on that day's market, with the games while they go on
+    this.drawn = null;  // who is on the board on the page
+    this.seen = new IntersectionObserver((entries) => {
+      if (entries.some(({ isIntersecting }) => isIntersecting)) {
+        this.enterAll();
+      }
+    });
     this.state = null;  // what the server said last
     this.failed = false;
     this.asked = -Infinity;  // when it was last asked
@@ -267,11 +288,9 @@ export class Leaderboard {
       this.form.hidden = !on || !mine?.record?.length || mine.name !== undefined;
     }
 
-    $('#board').hidden = !on || (failed && state === null);
+    $('#board').hidden = $('#podium').hidden = !on || (failed && state === null);
     $('#board').setAttribute('aria-busy', String(!ready));
-    const furthest = Math.max(...rows.map(({ made, ai }) => Math.abs(made - ai)));
-    $('#board tbody').replaceChildren(...ready ? rows.map((row) => this.row(row, furthest))
-      : Array.from({ length: BOT_COUNT }, (_, index) => this.row({ rank: index + 1 })));
+    this.draw(ready ? rows : Array.from({ length: BOT_COUNT }, (_, index) => ({ rank: index + 1 })));
     $('#daily-computers').hidden = !rows.some(({ computer }) => computer);
     $('#daily-away').hidden = !on || !failed;
     $('#duel-counted').hidden = !on;
@@ -282,22 +301,70 @@ export class Leaderboard {
     }
   }
 
-  // A row of the board, or while it loads, an empty one. The bar says how far ahead of the AI somebody finished, or how
-  // far behind, next to the one who was the `furthest` from it.
-  row({ rank, name = '', made, ai, computer, mine }, furthest) {
-    const row = element('tr', `${mine ? 'mine' : ''}${rank > PLACES ? ' below' : ''}`);
+  // Draws the board if anything on it has changed: the first three on the podium, and the others below it. While it loads,
+  // the rows are empty.
+  draw(rows) {
+    const drawn = JSON.stringify(rows);
+    if (drawn === this.drawn) {
+      return;
+    }
+    const first = rows[0].name !== undefined && !this.drawn?.includes('"name"');
+    this.drawn = drawn;
+    const furthest = Math.max(...rows.map(({ made, ai }) => Math.abs(made - ai)));
+    $('#podium').replaceChildren(...rows.slice(0, PODIUM).map((row, index) => this.winner(row, index)));
+    $('#board tbody').replaceChildren(...rows.slice(PODIUM).map((row, index) => this.row(row, index, furthest)));
+    if (first) {
+      const { top, bottom } = $('#podium').getBoundingClientRect();
+      if (top < window.innerHeight && bottom > 0) {
+        this.enterAll();
+      } else {
+        this.seen.observe($('#podium'));
+      }
+    }
+  }
+
+  // Has everyone come in: the podium rises while its sums count up, and the rows and their bars follow. That happens when
+  // the board first comes into view, and after every game.
+  enterAll() {
+    const panel = $('#daily');
+    this.seen.disconnect();
+    panel.classList.remove('entering');
+    panel.getBoundingClientRect();  // so that the animations start over
+    panel.classList.add('entering');
+    clearTimeout(this.entrance);
+    this.entrance = setTimeout(() => panel.classList.remove('entering'), ENTRANCE);
+    for (const node of panel.querySelectorAll('.podium [data-made]')) {
+      countUp(node, Number(node.dataset.made), dollars, { delay: 150 });
+    }
+  }
+
+  // One of the first three.
+  winner({ rank, made, ai, ...who }, index) {
+    const place = element('li', `place-${index + 1}${who.mine ? ' mine' : ''}`, `${index === 0 ? icon('crown', 'crown') : ''}`
+      + `<b class="medal">${grouped(rank)}</b><span class="name"><span></span></span><span class="made"></span>`
+      + '<span class="stand"></span>');
+    if (made !== undefined) {
+      const lead = made - ai;
+      const sum = place.querySelector('.made');
+      sign(place.querySelector('.name span'), who);
+      sum.textContent = dollars(made);
+      sum.dataset.made = made;
+      place.querySelector('.stand').append(element('b', lead > 0 ? 'ahead' : '', dollars(lead)), ' vs AI');
+    }
+    return place;
+  }
+
+  // A row of the board. The bar says how far ahead of the AI somebody finished, or how far behind, next to the one who was
+  // the `furthest` from it.
+  row({ rank, made, ai, ...who }, index, furthest) {
+    const row = element('tr', `${who.mine ? 'mine' : ''}${rank > PLACES ? ' below' : ''}`);
     const lead = made - ai;
-    row.append(element('td', 'rank', `<b class="medal-${rank}">${grouped(rank)}</b>`), element('td', 'name', '<span></span>'),
-      element('td', 'num', '<span></span>'), element('td', `num versus ${lead > 0 ? 'ahead' : 'behind'}`, '<div><i></i><span></span></div>'));
+    row.style.setProperty('--index', index);
+    row.append(element('td', 'rank', grouped(rank)), element('td', 'name', '<span></span>'),
+      element('td', 'num', '<span></span>'), element('td', `num versus ${lead > 0 ? 'ahead' : 'behind'}`, '<div><i><b></b></i><span></span></div>'));
     if (made !== undefined) {
       const [player, sum, versus] = row.querySelectorAll('span');
-      player.textContent = name;  // never as HTML, whatever somebody called themselves
-      player.title = name;
-      if (computer) {
-        player.after(element('span', 'by-computer', `${icon('computer')}<span class="visually-hidden">, played by the computer</span>`));
-      } else if (mine) {
-        player.after(element('span', 'visually-hidden', ', you'));
-      }
+      sign(player, who);
       sum.textContent = dollars(made);
       versus.textContent = dollars(lead);
       row.querySelector('i').style.setProperty('--part', (Math.abs(lead) / Math.max(furthest, 1)).toFixed(3));

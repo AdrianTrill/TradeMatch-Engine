@@ -8,6 +8,7 @@ import { $, arrowKeys, byFinger, mark, text } from './dom.js';
 import { grouped, money, price } from './format.js';
 import { CandleHistory } from './history.js';
 import { Leaderboard, dateOf } from './leaderboard.js';
+import { celebrate, land } from './motion.js';
 import { RaceChart } from './race.js';
 import { DAILY_LEVEL, FREE_MARKETS, marketOf } from './shared.js';
 import { TapeView } from './tape.js';
@@ -218,6 +219,7 @@ export class Duel {
     this.draw();
     this.address();
     this.leaderboard.refresh();
+    this.leaderboard.enterAll();
   }
 
   // The game ----------------------------------------------------------------------------------------------------------
@@ -237,6 +239,7 @@ export class Duel {
     this.book.reset();
     this.tape.reset();
     this.setStage('countdown');
+    text($('#duel-count'), '');
     this.address();
     text($('#ai-name'), `${LEVELS[this.level].name} AI`);
     this.setShares(500);
@@ -270,7 +273,11 @@ export class Duel {
     }
     if (this.stage === 'countdown') {
       const waited = now - this.began;
-      text($('#duel-count'), Math.max(1, Math.ceil((COUNTDOWN - waited) / 1000)));
+      const left = String(Math.max(1, Math.ceil((COUNTDOWN - waited) / 1000)));
+      if ($('#duel-count').textContent !== left) {
+        text($('#duel-count'), left);
+        land($('#duel-count'));
+      }
       if (waited >= COUNTDOWN) {
         this.setStage('playing');
         this.began += COUNTDOWN;
@@ -351,7 +358,8 @@ export class Duel {
     text($('#result-close'), price(close));
     const stretches = this.stretches();
     const ahead = stretches.filter((leader) => leader === 'you').length;
-    $('#result-squares').innerHTML = stretches.map((leader) => `<i class="${leader}"></i>`).join('');
+    $('#result-squares').innerHTML = stretches.map((leader, index) => `<i class="${leader}" style="--index: ${index}"></i>`)
+      .join('');
     $('#result-squares').setAttribute('aria-label',
       `You were ahead in ${ahead} of ${stretches.length} stretches of ${STRETCH} seconds`);
     text($('#result-remark'), this.remark(you.value - CASH));
@@ -363,6 +371,9 @@ export class Duel {
     if (this.shown) {
       $('#duel-result').scrollIntoView();
       $('#duel-result').focus({ preventScroll: true });
+      if (lead > 0) {
+        celebrate();
+      }
     } else {
       toast(`Your duel is over: ${verdict.charAt(0).toLowerCase()}${verdict.slice(1)}`, 'info', 6000);
     }
