@@ -257,6 +257,49 @@ market.delete();
   }
 }
 
+// The bots on the day's board: everyone's page must find the same scores, and they must be what the bots' orders make.
+{
+  const { playBots } = await import(pathToFileURL(resolve(siteDir, 'js/bots.js')).href);
+  const { DAILY_LEVEL, marketOf } = await import(pathToFileURL(resolve(siteDir, 'js/shared.js')).href);
+  const play = (market) => {
+    const games = playBots(tradematch, market);
+    for (let pauses = 0; ; pauses += 1) {
+      const { done, value } = games.next();
+      if (done) {
+        return { pauses, bots: value };
+      }
+    }
+  };
+  const problems = [];
+  let won = 0;
+  const days = ['2027-01-02', '2027-01-05', '2027-01-06', '2027-01-08'];
+  for (const day of days) {
+    const { bots, pauses } = play(marketOf(day));
+    if (bots.length !== 5 || !bots.every(({ bot, name }) => bot && name) || pauses !== 5 * 180) {
+      problems.push(`on ${day} ${bots.length} bots played, with ${pauses} pauses`);
+    }
+    if (JSON.stringify(play(marketOf(day)).bots) !== JSON.stringify(bots)) {
+      problems.push(`on ${day} they did something else the second time`);
+    }
+    for (const { name, made, ai, record } of bots) {
+      const replayed = JSON.parse(tradematch.replayDuel(marketOf(day), DAILY_LEVEL, record));
+      if (replayed.you - 10_000_000 !== made || replayed.ai - 10_000_000 !== ai || record.length === 0) {
+        problems.push(`${name} claims ${made} on ${day}, and made ${JSON.stringify(replayed)}`);
+      }
+      won += Number(made > ai);
+    }
+  }
+  if (won === 0 || won === 5 * days.length) {
+    problems.push(`they won ${won} of ${5 * days.length} games`);
+  }
+  if (problems.length === 0) {
+    console.log(`[PASS] bots: their orders make the scores they claim, every time, and beat the AI in ${won} of ${5 * days.length} games`);
+  } else {
+    failures += 1;
+    console.log(`[FAIL] bots: ${problems.slice(0, 3).join('; ')}`);
+  }
+}
+
 // The hint a beginner gets: how far the price has moved in five seconds, over seconds in which nothing traded too.
 {
   const { CandleHistory } = await import(pathToFileURL(resolve(siteDir, 'js/history.js')).href);

@@ -1,12 +1,15 @@
 // The day's market and the leaderboard: what the server (leaderboard/) keeps of them, what this browser remembers, and
 // how they are shown. Without a server the day's market can still be played, and only its board is missing.
+import { playBots } from './bots.js';
 import { $, element, text } from './dom.js';
 import { grouped, money } from './format.js';
-import { dayOf, untilTomorrow } from './shared.js';
+import { dayOf, marketOf, untilTomorrow } from './shared.js';
 
 const SERVER = $('meta[name="leaderboard"]').content;  // its address, or nothing while there is none
 const PATIENCE = 10_000;  // milliseconds to wait for an answer
 const STALE = 120_000;  // milliseconds after which the board is asked for again
+const PLACES = 10;  // on the board: bots have those that no player has taken
+const BOTS_TIME = 4;  // milliseconds of a frame in which the bots may play, so that nothing on the page stutters
 const AWAY = 'The leaderboard can’t be reached right now.';
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -16,6 +19,7 @@ const ENDINGS = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
 export const dateOf = (day) => date.format(new Date(day));
 const place = (number) => `${grouped(number)}${ENDINGS[ordinals.select(number)]}`;
 const people = (count) => `${grouped(count)} player${count === 1 ? '' : 's'}`;
+const dollars = (cents) => money(Math.round(cents / 100) * 100).slice(0, -3);  // whole ones, which leave room for names
 
 // Something this browser remembers from one visit to the next, or for this visit only where storage is turned off.
 class Remembered {
@@ -46,8 +50,10 @@ class Refused extends Error {}
 
 export class Leaderboard {
   // `build` names the engine's build that the page runs, or is null where the browser can't tell.
-  constructor(build) {
+  constructor(tradematch, build) {
+    this.tradematch = tradematch;
     this.build = build;
+    this.bots = { day: null, games: null, scores: [] };  // on that day's market, with the games while they go on
     this.state = null;  // what the server said last
     this.failed = false;
     this.asked = -Infinity;  // when it was last asked
@@ -114,12 +120,31 @@ export class Leaderboard {
 
   // Called on every frame while the start screen shows.
   tick() {
+    if (this.on) {
+      this.stepBots();
+    }
     if (performance.now() - this.asked > STALE) {
       this.refresh();
     }
     const minutes = Math.ceil(untilTomorrow(this.now) / 60_000);
     const hours = Math.floor(minutes / 60);
     text($('#daily-next'), `The next one starts in ${hours > 0 ? `${hours} h ` : ''}${minutes % 60} min.`);
+  }
+
+  // Has the bots play the day's market, a little in every frame.
+  stepBots() {
+    if (this.bots.day !== this.day) {
+      this.bots.games?.return();
+      this.bots = { day: this.day, games: playBots(this.tradematch, marketOf(this.day)), scores: [] };
+      this.asked = -Infinity;  // the board is another day's too
+    }
+    for (const end = performance.now() + BOTS_TIME; this.bots.games !== null && performance.now() < end;) {
+      const { done, value } = this.bots.games.next();
+      if (done) {
+        this.bots = { ...this.bots, games: null, scores: value };
+        this.show();
+      }
+    }
   }
 
   // Playing -------------------------------------------------------------------------------------------------------------
@@ -215,12 +240,16 @@ export class Leaderboard {
     $('#daily-retry').hidden = !failed;
     const outdated = on && state !== null && state.build !== this.build;
     $('#daily-play').disabled = outdated;
+    const bots = state === null ? [] : this.bots.scores.slice(0, Math.max(PLACES - top.length, 0));
+    const rows = [...top.map((entry, index) => ({ ...entry, place: index + 1 })), ...bots]
+      .sort((one, other) => other.made - one.made);
     text($('#daily-players'), failed ? AWAY : state === null ? 'One moment…' : outdated
-      ? 'The game has just been updated. Reload this page in a few minutes to play the new one.' : players === 0
-        ? 'Nobody is on it yet. You could be first.'
-        : `${people(players)} so far.${top.some(({ made, ai }) => made > ai) ? ' Green scores beat the AI.' : ''}`);
-    $('#board').hidden = top.length === 0;
-    $('#board tbody').replaceChildren(...top.map((entry, index) => this.row(entry, index + 1, entry.name === mine?.name)));
+      ? 'The game has just been updated. Reload this page in a few minutes to play the new one.'
+      : `${players > 0 ? `${people(players)} so far.` : bots.length > 0 ? 'Only bots so far. You could be the first person.'
+        : 'Nobody is on it yet. You could be first.'}${rows.some(({ made, ai }) => made > ai) ? ' Green scores beat the AI.' : ''}`);
+    $('#daily-bots').hidden = bots.length === 0;
+    $('#board').hidden = rows.length === 0;
+    $('#board tbody').replaceChildren(...rows.map((entry) => this.row(entry, !entry.bot && entry.name === mine?.name)));
 
     for (const node of document.querySelectorAll('[data-people]')) {
       const { players: played, winners } = state?.levels[node.dataset.people] ?? { players: 0 };
@@ -228,9 +257,10 @@ export class Leaderboard {
     }
   }
 
-  row({ name, made, ai }, rank, mine) {
-    const row = element('tr', mine ? 'mine' : '');
-    for (const [className, words] of [['rank', rank], ['', name], [`num ${made > ai ? 'won' : ''}`, money(made)], ['num', money(ai)]]) {
+  row({ bot, place: rank, name, made, ai }, mine) {
+    const row = element('tr', bot ? 'bot' : mine ? 'mine' : '');
+    for (const [className, words] of [['rank', bot ? 'bot' : rank], ['', name], [`num ${made > ai ? 'won' : ''}`, dollars(made)],
+      ['num', dollars(ai)]]) {
       const cell = element('td', className);
       cell.textContent = words;  // never as HTML, whatever somebody called themselves
       row.append(cell);

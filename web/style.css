@@ -2875,7 +2875,7 @@ kbd {
 }
 
 #board .num {
-  width: 88px;
+  width: 70px;
   text-align: right;
 }
 
@@ -2896,6 +2896,11 @@ kbd {
   color: var(--muted);
 }
 
+#board .bot td:nth-child(2) {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
 #board .won {
   color: var(--buy);
 }
@@ -2904,7 +2909,8 @@ kbd {
   background: var(--accent-soft);
 }
 
-.daily-next {
+.daily-next,
+.daily-bots {
   color: var(--muted);
   font-size: 12.5px;
 }

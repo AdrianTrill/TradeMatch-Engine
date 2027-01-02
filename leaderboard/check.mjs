@@ -78,7 +78,8 @@ async function askTable(action, body) {
 async function emptyTable() {
   await askTable('DeleteTable');
   expect(await askTable('CreateTable', {
-    BillingMode: 'PAY_PER_REQUEST',
+    BillingMode: 'PROVISIONED',
+    ProvisionedThroughput: { ReadCapacityUnits: 25, WriteCapacityUnits: 25 },
     AttributeDefinitions: [['board', 'S'], ['name', 'S'], ['made', 'N']].map(([AttributeName, AttributeType]) =>
       ({ AttributeName, AttributeType })),
     KeySchema: [{ AttributeName: 'board', KeyType: 'HASH' }, { AttributeName: 'name', KeyType: 'RANGE' }],

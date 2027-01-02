@@ -70,7 +70,7 @@ export class Duel {
   // address.
   constructor(tradematch, build, remember) {
     this.tradematch = tradematch;
-    this.leaderboard = new Leaderboard(build);
+    this.leaderboard = new Leaderboard(tradematch, build);
     this.remember = remember;
     this.stage = 'choosing';  // then 'countdown', 'playing', 'closing', and 'finished'
     this.level = 'easy';
